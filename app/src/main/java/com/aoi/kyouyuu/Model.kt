@@ -206,7 +206,7 @@ object Kinds {
     val reactions = listOf("👍" to "了解", "🙆" to "OK", "🙅" to "無理", "⏰" to "あとで")
 
     /** 今どこボタン */
-    val statuses = listOf("🏠家", "🏫学校", "💼仕事", "🚶外出中", "🚃帰宅中", "🛒買い物中", "😴寝てる")
+    val statuses = listOf("🏠家", "🏫学校", "💼仕事", "🚶外出中", "🚃帰宅中", "🚃移動中", "📍その他の場所", "🛒買い物中", "😴寝てる")
 
     fun emoji(kind: String): String = when (kind) {
         "home" -> "🏠"

@@ -117,6 +117,8 @@ fun SettingsScreen(onBack: () -> Unit, onLeft: () -> Unit) {
                 OutlinedButton(onClick = { addRoutine = true }) { Text("＋ くり返しを追加") }
             }
 
+            PlacesSection()
+
             GoogleCalendarSection()
 
             SectionCard("通知") {
@@ -429,4 +431,172 @@ private fun GoogleCalendarSection() {
             TextButton(onClick = { save(emptySet()) }) { Text("全部外す") }
         }
     }
+}
+
+// ===================== 場所 =====================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlacesSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var places by remember { mutableStateOf(Places.list(context)) }
+    var auto by remember { mutableStateOf(Places.autoOn(context)) }
+    var fg by remember { mutableStateOf(Places.hasForeground(context)) }
+    var bg by remember { mutableStateOf(Places.hasBackground(context)) }
+    var adding by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf(Places.lastLabel(context)) }
+    var lastAt by remember { mutableStateOf(Places.lastCheck(context)) }
+
+    val bgLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok -> bg = ok || Places.hasBackground(context) }
+    val fgLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> fg = Places.hasForeground(context) }
+
+    SectionCard("📍 今どこを自動で更新") {
+        Text("1時間に1回だけ、省電力の精度で場所を調べます。登録した場所なら「🏠家」のように、それ以外は「🚃移動中」か「📍その他の場所」と家族に表示されます。家族に送るのは表示だけで、地図の位置は送りません。",
+            fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+
+        if (!fg) {
+            Button(onClick = {
+                fgLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            }) { Text("① 位置情報を許可する") }
+            return@SectionCard
+        }
+        if (!Places.hasPrecise(context)) {
+            Text("⚠「おおよその位置」になっています。家と近所の区別がつきにくいので、スマホの設定でこのアプリの位置情報を「正確な位置」にするのがおすすめです。",
+                fontSize = 12.sp, color = Danger)
+        }
+        if (!bg) {
+            Text("② 1時間ごとに調べるには、位置情報を「常に許可」にする必要があります。次の画面で「常に許可」を選んでください。",
+                fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Button(onClick = {
+                if (android.os.Build.VERSION.SDK_INT >= 29) bgLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }) { Text("② 「常に許可」にする") }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("自動で今どこを更新", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Switch(checked = auto, enabled = bg, onCheckedChange = {
+                auto = it
+                Places.setAutoOn(context, it)
+                if (it) context.toast("1時間に1回、場所を調べます")
+            })
+        }
+        if (lastAt > 0) {
+            Text("前回：${TimeFmt.short(lastAt)}  ${result ?: Places.lastError(context) ?: ""}", fontSize = 12.sp,
+                color = Ink.copy(alpha = 0.7f))
+        }
+        OutlinedButton(enabled = !checking, onClick = {
+            checking = true
+            scope.launch {
+                val r = Places.check(context)
+                checking = false
+                result = r
+                lastAt = Places.lastCheck(context)
+                context.toast(r?.let { "今は「$it」です" } ?: (Places.lastError(context) ?: "場所を取れませんでした"))
+            }
+        }) { Text(if (checking) "調べています…" else "今すぐ調べる") }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("登録した場所", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (places.isEmpty()) {
+            Text("まだありません。家にいるときに「＋ 場所を登録」→「今いる場所」で登録するのがかんたんです。",
+                fontSize = 12.sp, color = Ink.copy(alpha = 0.6f))
+        }
+        for (p in places) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.label, fontSize = 16.sp)
+                    Text("半径 ${p.radius}m", fontSize = 11.sp, color = Ink.copy(alpha = 0.5f))
+                }
+                IconButton(onClick = {
+                    places = places.filter { it.id != p.id }
+                    Places.save(context, places)
+                }) { Icon(Icons.Filled.Close, contentDescription = "消す", tint = Ink.copy(alpha = 0.4f)) }
+            }
+        }
+        OutlinedButton(onClick = { adding = true }) { Text("＋ 場所を登録") }
+    }
+
+    if (adding) PlaceDialog(onDismiss = { adding = false }, onSaved = { p ->
+        places = places + p
+        Places.save(context, places)
+        adding = false
+    })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaceDialog(onDismiss: () -> Unit, onSaved: (Place) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var emoji by remember { mutableStateOf("🏠") }
+    var name by remember { mutableStateOf("家") }
+    var radius by remember { mutableIntStateOf(200) }
+    var coord by remember { mutableStateOf("") }
+    var accuracy by remember { mutableStateOf<Float?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val quick = listOf("🏠" to "家", "🏫" to "学校", "💼" to "会社", "🏢" to "バイト", "👵" to "実家", "🏋" to "ジム", "📚" to "塾", "🏥" to "病院")
+
+    val parsed = Regex("(-?[0-9]+(?:\\.[0-9]+)?)\\s*[, ]\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(coord)?.let {
+        val la = it.groupValues[1].toDoubleOrNull(); val lo = it.groupValues[2].toDoubleOrNull()
+        if (la != null && lo != null && la in -90.0..90.0 && lo in -180.0..180.0) la to lo else null
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("📍 場所を登録") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((e, n) in quick) FilterChip(selected = name == n, onClick = { emoji = e; name = n }, label = { Text("$e$n") })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, singleLine = true,
+                        modifier = Modifier.width(64.dp))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(value = name, onValueChange = { name = it.take(10) }, singleLine = true,
+                        label = { Text("名前（自由に）") }, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("広さ（この範囲に入ったら「${emoji}${name}」）", fontSize = 12.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (r in listOf(100, 200, 500, 1000)) FilterChip(selected = radius == r, onClick = { radius = r },
+                        label = { Text(if (r >= 1000) "${r / 1000}km" else "${r}m") })
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        val loc = Places.currentLocation(context, precise = true)
+                        busy = false
+                        if (loc == null) context.toast("場所を取れませんでした。位置情報がオンか確認してください")
+                        else {
+                            coord = String.format(java.util.Locale.US, "%.6f, %.6f", loc.latitude, loc.longitude)
+                            accuracy = loc.accuracy
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "調べています…" else "📍 今いる場所にする") }
+                accuracy?.let { Text("誤差 約${it.toInt()}m", fontSize = 11.sp, color = Ink.copy(alpha = 0.6f)) }
+                OutlinedTextField(value = coord, onValueChange = { coord = it.take(60); accuracy = null },
+                    label = { Text("または座標（例 35.6812, 139.7671）") }, singleLine = true,
+                    isError = coord.isNotBlank() && parsed == null, modifier = Modifier.fillMaxWidth())
+                Text("Googleマップでその場所を長押しすると、座標をコピーできます", fontSize = 11.sp,
+                    color = Ink.copy(alpha = 0.6f))
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && parsed != null && name.isNotBlank(), onClick = {
+                val (la, lo) = parsed!!
+                onSaved(Place(java.util.UUID.randomUUID().toString(), emoji.ifBlank { "📍" }, name.trim(), la, lo, radius))
+            }) { Text("登録") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("やめる") } },
+    )
 }
