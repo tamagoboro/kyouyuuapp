@@ -112,7 +112,10 @@ object Repo {
     /** 失敗したらエラー文、成功したらnull */
     suspend fun send(c: Context, kind: String, body: String, emoji: String? = null,
                      options: List<String>? = null, photoB64: String? = null): String? =
-        write(c) { Api.send(it, kind, body, emoji, options, photoB64) }
+        write(c) {
+            Api.send(it, kind, body, emoji, options, photoB64)
+            if (kind == "late") Api.setMeal(it, "late") // 遅くなる → ご飯は遅れて食べる
+        }
 
     suspend fun post(c: Context, kind: String, body: String): String? = send(c, kind, body)
     suspend fun react(c: Context, id: Long, r: String): String? = write(c) { Api.react(it, id, r) }

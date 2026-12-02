@@ -78,9 +78,10 @@ class FamilyWidget : AppWidgetProvider() {
             val info = if (f == null) "" else buildList {
                 val open = f.openItems.size
                 if (open > 0) add("🛒 未購入$open")
-                val yes = f.meals.values.count { it == "yes" || it == "late" }
-                val no = f.meals.values.count { it == "no" }
-                if (yes + no > 0) add("🍚 いる$yes・いらない$no")
+                val no = f.members.count { f.meals[it.id] == "no" }
+                val late = f.members.count { f.meals[it.id] == "late" }
+                if (no + late > 0) add("🍚 ${f.members.size - no}人分" + (if (no > 0) "（いらない$no）" else "") +
+                    (if (late > 0) "（遅れ$late）" else ""))
                 f.upcomingEvents().firstOrNull()?.let { (d, e) ->
                     if (!d.isAfter(f.today.plusDays(1))) add("📅 " + (if (d == f.today) "今日" else "明日") + " " + e.title)
                 }

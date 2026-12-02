@@ -132,10 +132,11 @@ fun TodayTab(f: Feed) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             SectionCard("🍚 今日のご飯（${TimeFmt.day(f.today, f.today)}）") {
-                val yes = f.members.count { f.meals[it.id] == "yes" || f.meals[it.id] == "late" }
                 val no = f.members.count { f.meals[it.id] == "no" }
-                val unknown = f.members.size - yes - no
-                Text("いる $yes 人 ・ いらない $no 人 ・ まだ $unknown 人", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                val late = f.members.count { f.meals[it.id] == "late" }
+                val yes = f.members.size - no
+                Text("作るのは $yes 人分" + if (late > 0) "（うち $late 人は遅れて）" else "", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("何も言っていない人は「いる」になります", fontSize = 12.sp, color = Ink.copy(alpha = 0.6f))
                 Spacer(Modifier.height(8.dp))
                 for (mb in f.members) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -147,7 +148,7 @@ fun TodayTab(f: Feed) {
                 Text("自分の答え", fontSize = 12.sp)
                 val mine = f.meals[f.me]
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((s, label) in listOf("yes" to "🍚 いる", "no" to "🙅 いらない", "late" to "🌙 遅れて食べる")) {
+                    for ((s, label) in listOf("no" to "🙅 いらない", "late" to "🌙 遅れて食べる")) {
                         FilterChip(selected = mine == s, onClick = {
                             act { Repo.setMeal(context, if (mine == s) null else s) }
                         }, label = { Text(label) })

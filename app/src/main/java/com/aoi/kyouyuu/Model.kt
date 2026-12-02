@@ -146,7 +146,9 @@ data class Feed(
             g.optJSONArray("presets")?.forEachObj { p ->
                 presets.add(Preset(p.optString("kind", "text"), p.optString("emoji", "💬"), p.optString("label")))
             }
-            if (presets.isEmpty()) presets.addAll(Kinds.defaultPresets)
+            if (presets.isEmpty() || presets == Kinds.oldDefaultPresets) {
+                presets.clear(); presets.addAll(Kinds.defaultPresets)
+            }
 
             val items = ArrayList<Item>()
             o.optJSONArray("items")?.forEachObj { i ->
@@ -197,6 +199,13 @@ inline fun JSONArray.forEachObj(block: (JSONObject) -> Unit) {
 object Kinds {
     val defaultPresets = listOf(
         Preset("home", "🏠", "今から帰る"),
+        Preset("nomeal", "🙅", "ご飯いらない"),
+        Preset("late", "🌙", "遅くなる"),
+    )
+
+    /** 前の版の初期ボタン（「ご飯いる」入り）。これのままなら新しい初期ボタンに置きかえる */
+    val oldDefaultPresets = listOf(
+        Preset("home", "🏠", "今から帰る"),
         Preset("meal", "🍚", "ご飯いる"),
         Preset("nomeal", "🙅", "ご飯いらない"),
         Preset("late", "🌙", "遅くなる"),
@@ -221,11 +230,11 @@ object Kinds {
         else -> "💬"
     }
 
+    /** 何も言っていない人は「いる」 */
     fun mealLabel(s: String?): String = when (s) {
-        "yes" -> "🍚 いる"
         "no" -> "🙅 いらない"
         "late" -> "🌙 遅れて食べる"
-        else -> "❔ まだ"
+        else -> "🍚 いる"
     }
 }
 

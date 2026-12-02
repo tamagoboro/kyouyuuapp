@@ -242,7 +242,7 @@ private fun PresetEditor(f: Feed) {
                 list.clear(); list.addAll(listOf(
                     Preset("home", "🏠", "今から帰る"), Preset("text", "🚉", "駅に着いた"),
                     Preset("text", "🚗", "迎えに来て"), Preset("text", "🛁", "お風呂わかして"),
-                    Preset("meal", "🍚", "ご飯いる"), Preset("nomeal", "🙅", "ご飯いらない"),
+                    Preset("nomeal", "🙅", "ご飯いらない"),
                     Preset("late", "🌙", "遅くなる"),
                 ))
             }) { Text("おすすめを入れる") }
@@ -272,7 +272,7 @@ private fun PresetEditor(f: Feed) {
 private data class RoutineTemplate(val emoji: String, val question: String, val kind: String, val answers: List<String>)
 
 private val routineTemplates = listOf(
-    RoutineTemplate("🍚", "今日のご飯いる？", "meal_ask", emptyList()),
+    RoutineTemplate("🍚", "今日ご飯いらない人・遅れる人は？", "meal_ask", emptyList()),
     RoutineTemplate("🕐", "今日は何時に帰る？", "ask", listOf("18時ごろ", "20時ごろ", "もっと遅い")),
     RoutineTemplate("🍱", "明日お弁当いる？", "ask", listOf("いる", "いらない")),
     RoutineTemplate("🍞", "明日の朝ご飯いる？", "ask", listOf("いる", "いらない")),
@@ -294,7 +294,7 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
     var time by remember { mutableStateOf("07:00") }
     var days by remember { mutableIntStateOf(127) }
     var kind by remember { mutableStateOf("meal_ask") }
-    var question by remember { mutableStateOf("今日のご飯いる？") }
+    var question by remember { mutableStateOf("今日ご飯いらない人・遅れる人は？") }
     val answers = remember { mutableStateListOf("", "", "") }
     var picked by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -331,7 +331,7 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
                 OutlinedTextField(value = question, onValueChange = { question = it.take(60) },
                     label = { Text(if (kind == "text") "お知らせの文" else "質問") }, modifier = Modifier.fillMaxWidth())
                 when (kind) {
-                    "meal_ask" -> Text("答え：🍚いる / 🙅いらない / 🌙遅くなる（「今日」タブのご飯表に入ります）",
+                    "meal_ask" -> Text("答え：🙅いらない / 🌙遅くなる（いる人は押さなくてOK。ご飯表に入ります）",
                         fontSize = 12.sp, color = Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp))
                     "ask" -> {
                         Text("答えボタン（3つまで。押すと家族に伝わります）", fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))

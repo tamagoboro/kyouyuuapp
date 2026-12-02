@@ -137,7 +137,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("${r.icon} ${r.question}")
             .setContentText(when {
-                r.kind == "meal_ask" -> "ボタンで答えると、ご飯表に入ります"
+                r.kind == "meal_ask" -> "いる人は押さなくてOK。いらない・遅れるときだけ押してください"
                 r.answers.isNotEmpty() -> "ボタンで答えると、家族に伝わります"
                 else -> "おうち伝言板のくり返し"
             })
@@ -145,7 +145,6 @@ object Notifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openAppIntent(c, 3))
         if (r.kind == "meal_ask") {
-            b.addAction(0, "🍚 いる", ActionReceiver.mealIntent(c, "meal", r.id))
             b.addAction(0, "🙅 いらない", ActionReceiver.mealIntent(c, "nomeal", r.id))
             b.addAction(0, "🌙 遅くなる", ActionReceiver.mealIntent(c, "late", r.id))
         } else {
