@@ -4,5 +4,5 @@
 
 - 伝言・定型ボタン・👍了解・更新ボタン・ウィジェット・通知
 - データはSupabase（Drawkerと同じプロジェクト、`kazoku_` で始まるテーブル）
-- 最初に `supabase/schema.sql` をSupabaseのSQL Editorで1回実行する
+- 最初に `supabase/schema.sql`、つづけて `supabase/v2.sql` をSupabaseのSQL Editorで1回ずつ実行する
 - `main` にpushするとGitHub ActionsがビルドしてReleases「latest」に `kyouyuuapp.apk` を置く

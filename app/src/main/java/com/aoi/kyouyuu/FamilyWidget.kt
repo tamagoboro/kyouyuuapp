@@ -33,11 +33,30 @@ class FamilyWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.title, if (loggedIn) "🏠 " + (f?.groupName ?: Prefs.groupName(c)) else "🏠 おうち伝言板")
             v.setOnClickPendingIntent(R.id.root, Notifier.openAppIntent(c, 2))
             v.setOnClickPendingIntent(R.id.btn_refresh, ActionReceiver.refreshIntent(c))
-            v.setOnClickPendingIntent(R.id.btn_home, ActionReceiver.postIntent(c, "home", 10))
-            v.setOnClickPendingIntent(R.id.btn_nomeal, ActionReceiver.postIntent(c, "nomeal", 11))
             v.setViewVisibility(R.id.buttons, if (loggedIn) View.VISIBLE else View.GONE)
 
-            val msgs = f?.messages?.take(3) ?: emptyList()
+            val presets = f?.presets ?: Kinds.defaultPresets
+            val p1 = presets.getOrNull(0) ?: Kinds.defaultPresets[0]
+            val p2 = presets.getOrNull(1)
+            v.setTextViewText(R.id.btn_home, "${p1.emoji} ${p1.label}")
+            v.setOnClickPendingIntent(R.id.btn_home, ActionReceiver.postIntent(c, p1, 10))
+            if (p2 != null) {
+                v.setViewVisibility(R.id.btn_nomeal, View.VISIBLE)
+                v.setTextViewText(R.id.btn_nomeal, "${p2.emoji} ${p2.label}")
+                v.setOnClickPendingIntent(R.id.btn_nomeal, ActionReceiver.postIntent(c, p2, 11))
+            } else {
+                v.setViewVisibility(R.id.btn_nomeal, View.GONE)
+            }
+
+            // 今どこ
+            val people = f?.members?.filter { !it.status.isNullOrBlank() }
+                ?.joinToString("  ") { it.name + " " + it.status } ?: ""
+            v.setViewVisibility(R.id.people, if (people.isEmpty()) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.people, people)
+
+            // ピン留めを先頭、その後に新しい順
+            val msgs = f?.messages?.sortedWith(compareByDescending<Message> { it.pinned }.thenByDescending { it.id })
+                ?.take(3) ?: emptyList()
             for ((i, id) in lineIds.withIndex()) {
                 val m = msgs.getOrNull(i)
                 if (m == null) {
@@ -49,13 +68,25 @@ class FamilyWidget : AppWidgetProvider() {
                     }
                 } else {
                     v.setViewVisibility(id, View.VISIBLE)
-                    val acks = if (m.acks.isNotEmpty()) "  👍${m.acks.size}" else ""
-                    v.setTextViewText(
-                        id,
-                        "${Kinds.emoji(m.kind)} ${f!!.nameOf(m.memberId)}：${m.body}  ${TimeFmt.short(m.at)}$acks"
-                    )
+                    val acks = if (m.reactions.isNotEmpty()) "  " + m.reactions.joinToString("") { it.r } else ""
+                    val pin = if (m.pinned) "📌" else ""
+                    v.setTextViewText(id, "$pin${m.icon} ${f!!.nameOf(m.memberId)}：${m.body}  ${TimeFmt.short(m.at)}$acks")
                 }
             }
+
+            // 買い物・ご飯
+            val info = if (f == null) "" else buildList {
+                val open = f.openItems.size
+                if (open > 0) add("🛒 未購入$open")
+                val yes = f.meals.values.count { it == "yes" || it == "late" }
+                val no = f.meals.values.count { it == "no" }
+                if (yes + no > 0) add("🍚 いる$yes・いらない$no")
+                f.upcomingEvents().firstOrNull()?.let { (d, e) ->
+                    if (!d.isAfter(f.today.plusDays(1))) add("📅 " + (if (d == f.today) "今日" else "明日") + " " + e.title)
+                }
+            }.joinToString("  ")
+            v.setViewVisibility(R.id.info, if (info.isEmpty()) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.info, info)
 
             val status = Prefs.widgetStatus(c)
                 ?: Prefs.updatedAt(c).takeIf { it > 0 }?.let { "更新 " + TimeFmt.short(it) }

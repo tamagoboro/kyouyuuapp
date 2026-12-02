@@ -21,6 +21,7 @@ object Prefs {
             .putString("group_name", o.optString("group_name"))
             .remove("feed")
             .putLong("last_notified", 0L)
+            .putLong("last_nudge", 0L)
             .apply()
     }
 
@@ -40,6 +41,16 @@ object Prefs {
 
     fun lastNotified(c: Context): Long = sp(c).getLong("last_notified", 0L)
     fun setLastNotified(c: Context, id: Long) = sp(c).edit().putLong("last_notified", id).apply()
+
+    fun lastNudge(c: Context): Long = sp(c).getLong("last_nudge", 0L)
+    fun setLastNudge(c: Context, v: Long) = sp(c).edit().putLong("last_nudge", v).apply()
+
+    fun eventReminder(c: Context): Boolean = sp(c).getBoolean("event_reminder", true)
+    fun setEventReminder(c: Context, v: Boolean) = sp(c).edit().putBoolean("event_reminder", v).apply()
+
+    /** その日にもう出したお知らせ（"routineId@yyyy-mm-dd"） */
+    fun firedKey(c: Context): String = sp(c).getString("fired", "") ?: ""
+    fun setFiredKey(c: Context, v: String) = sp(c).edit().putString("fired", v).apply()
 
     fun alwaysOn(c: Context): Boolean = sp(c).getBoolean("always_on", true)
     fun setAlwaysOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("always_on", v).apply()

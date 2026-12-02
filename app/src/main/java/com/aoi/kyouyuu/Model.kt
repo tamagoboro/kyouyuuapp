@@ -1,84 +1,204 @@
 package com.aoi.kyouyuu
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.DayOfWeek
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class Member(val id: String, val name: String)
+data class Member(val id: String, val name: String, val status: String?, val statusAt: Long)
+
+data class Reaction(val memberId: String, val r: String)
 
 data class Message(
     val id: Long,
     val memberId: String?,
     val kind: String,
     val body: String,
+    val emoji: String?,
     val at: Long,
     val acks: List<String>,
-)
+    val reactions: List<Reaction> = emptyList(),
+    val options: List<String> = emptyList(),
+    val votes: Map<String, Int> = emptyMap(),
+    val pinned: Boolean = false,
+    val nudgedAt: Long = 0,
+    val hasPhoto: Boolean = false,
+) {
+    val icon: String get() = emoji ?: Kinds.emoji(kind)
+    fun reactionOf(member: String): String? = reactions.firstOrNull { it.memberId == member }?.r
+}
+
+data class Item(val id: Long, val name: String, val addedBy: String?, val doneBy: String?, val doneAt: Long) {
+    val done: Boolean get() = doneAt > 0
+}
+
+data class Event(
+    val id: Long, val day: LocalDate, val time: String?, val title: String, val yearly: Boolean, val by: String?,
+) {
+    /** 次にくる日（毎年の予定は今年か来年の日付） */
+    fun nextDate(today: LocalDate): LocalDate {
+        if (!yearly) return day
+        var d = safeDate(today.year, day.monthValue, day.dayOfMonth)
+        if (d.isBefore(today)) d = safeDate(today.year + 1, day.monthValue, day.dayOfMonth)
+        return d
+    }
+
+    private fun safeDate(y: Int, m: Int, dd: Int): LocalDate =
+        try { LocalDate.of(y, m, dd) } catch (e: Exception) { LocalDate.of(y, m, 28) }
+}
+
+data class Routine(val id: Long, val hhmm: String, val days: Int, val kind: String, val body: String) {
+    val hour: Int get() = hhmm.substringBefore(":").toIntOrNull() ?: 7
+    val minute: Int get() = hhmm.substringAfter(":").toIntOrNull() ?: 0
+    fun onDay(d: DayOfWeek): Boolean = ((days shr (d.value - 1)) and 1) == 1
+    fun daysLabel(): String {
+        if ((days and 127) == 127) return "毎日"
+        if ((days and 127) == 31) return "平日"
+        if ((days and 127) == 96) return "土日"
+        val names = listOf("月", "火", "水", "木", "金", "土", "日")
+        return names.filterIndexed { i, _ -> ((days shr i) and 1) == 1 }.joinToString("")
+    }
+}
+
+data class Preset(val kind: String, val emoji: String, val label: String) {
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("emoji", emoji).put("label", label)
+}
 
 data class Feed(
     val groupName: String,
     val inviteCode: String,
     val channel: String,
     val me: String,
+    val today: LocalDate,
     val members: List<Member>,
     val messages: List<Message>,
+    val presets: List<Preset>,
+    val items: List<Item>,
+    val meals: Map<String, String>,
+    val events: List<Event>,
+    val routines: List<Routine>,
 ) {
     fun nameOf(id: String?): String =
         members.firstOrNull { it.id == id }?.name ?: "（抜けた人）"
 
-    fun ackNames(m: Message): List<String> = m.acks.map { nameOf(it) }
+    val myName: String get() = nameOf(me)
+    val openItems: List<Item> get() = items.filter { !it.done }
+
+    fun upcomingEvents(): List<Pair<LocalDate, Event>> =
+        events.map { it.nextDate(today) to it }.filter { !it.first.isBefore(today) }
+            .sortedWith(compareBy({ it.first }, { it.second.time ?: "" }))
 
     companion object {
+        private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
+
         fun parse(raw: String): Feed {
             val o = JSONObject(raw)
             val g = o.getJSONObject("group")
-            val ms = o.optJSONArray("members")
+
             val members = ArrayList<Member>()
-            if (ms != null) for (i in 0 until ms.length()) {
-                val m = ms.getJSONObject(i)
-                members.add(Member(m.getString("id"), m.optString("name")))
+            o.optJSONArray("members")?.forEachObj { m ->
+                members.add(Member(m.getString("id"), m.optString("name"), m.str("status"), m.optLong("status_at")))
             }
-            val arr = o.optJSONArray("messages")
+
             val messages = ArrayList<Message>()
-            if (arr != null) for (i in 0 until arr.length()) {
-                val m = arr.getJSONObject(i)
-                val a = m.optJSONArray("acks")
+            o.optJSONArray("messages")?.forEachObj { m ->
                 val acks = ArrayList<String>()
-                if (a != null) for (j in 0 until a.length()) acks.add(a.getString(j))
+                m.optJSONArray("acks")?.let { a -> for (j in 0 until a.length()) acks.add(a.getString(j)) }
+                val reactions = ArrayList<Reaction>()
+                m.optJSONArray("reactions")?.forEachObj { r -> reactions.add(Reaction(r.getString("m"), r.optString("r", "👍"))) }
+                if (reactions.isEmpty()) acks.forEach { reactions.add(Reaction(it, "👍")) }
+                val options = ArrayList<String>()
+                m.optJSONArray("options")?.let { a -> for (j in 0 until a.length()) options.add(a.getString(j)) }
+                val votes = HashMap<String, Int>()
+                m.optJSONArray("votes")?.forEachObj { v -> votes[v.getString("m")] = v.optInt("i") }
                 messages.add(
                     Message(
                         id = m.getLong("id"),
-                        memberId = if (m.isNull("member_id")) null else m.getString("member_id"),
+                        memberId = m.str("member_id"),
                         kind = m.optString("kind", "text"),
                         body = m.optString("body"),
+                        emoji = m.str("emoji")?.takeIf { it.isNotBlank() },
                         at = m.optLong("at"),
                         acks = acks,
+                        reactions = reactions,
+                        options = options,
+                        votes = votes,
+                        pinned = m.optBoolean("pinned", false),
+                        nudgedAt = if (m.isNull("nudged_at")) 0L else m.optLong("nudged_at"),
+                        hasPhoto = m.optBoolean("has_photo", false),
                     )
                 )
             }
+
+            val presets = ArrayList<Preset>()
+            g.optJSONArray("presets")?.forEachObj { p ->
+                presets.add(Preset(p.optString("kind", "text"), p.optString("emoji", "💬"), p.optString("label")))
+            }
+            if (presets.isEmpty()) presets.addAll(Kinds.defaultPresets)
+
+            val items = ArrayList<Item>()
+            o.optJSONArray("items")?.forEachObj { i ->
+                items.add(Item(i.getLong("id"), i.optString("name"), i.str("added_by"), i.str("done_by"),
+                    if (i.isNull("done_at")) 0L else i.optLong("done_at")))
+            }
+
+            val meals = HashMap<String, String>()
+            o.optJSONArray("meals")?.forEachObj { ml -> meals[ml.getString("m")] = ml.optString("s") }
+
+            val events = ArrayList<Event>()
+            o.optJSONArray("events")?.forEachObj { e ->
+                val d = try { LocalDate.parse(e.optString("day")) } catch (x: Exception) { null }
+                if (d != null) events.add(Event(e.getLong("id"), d, e.str("time"), e.optString("title"),
+                    e.optBoolean("yearly", false), e.str("by")))
+            }
+
+            val routines = ArrayList<Routine>()
+            o.optJSONArray("routines")?.forEachObj { r ->
+                routines.add(Routine(r.getLong("id"), r.optString("hhmm"), r.optInt("days", 127),
+                    r.optString("kind", "text"), r.optString("body")))
+            }
+
+            val today = try { LocalDate.parse(o.optString("today")) } catch (e: Exception) { LocalDate.now() }
+
             return Feed(
                 groupName = g.optString("name"),
                 inviteCode = g.optString("invite_code"),
                 channel = g.optString("channel"),
                 me = o.optString("me"),
+                today = today,
                 members = members,
                 messages = messages,
+                presets = presets,
+                items = items,
+                meals = meals,
+                events = events,
+                routines = routines,
             )
         }
     }
 }
 
-data class Preset(val kind: String, val emoji: String, val label: String)
+inline fun JSONArray.forEachObj(block: (JSONObject) -> Unit) {
+    for (i in 0 until length()) optJSONObject(i)?.let(block)
+}
 
 object Kinds {
-    val presets = listOf(
+    val defaultPresets = listOf(
         Preset("home", "🏠", "今から帰る"),
         Preset("meal", "🍚", "ご飯いる"),
         Preset("nomeal", "🙅", "ご飯いらない"),
         Preset("late", "🌙", "遅くなる"),
     )
+
+    /** 返事ボタン */
+    val reactions = listOf("👍" to "了解", "🙆" to "OK", "🙅" to "無理", "⏰" to "あとで")
+
+    /** 今どこボタン */
+    val statuses = listOf("🏠家", "🏫学校", "💼仕事", "🚶外出中", "🚃帰宅中", "🛒買い物中", "😴寝てる")
 
     fun emoji(kind: String): String = when (kind) {
         "home" -> "🏠"
@@ -86,10 +206,19 @@ object Kinds {
         "nomeal" -> "🙅"
         "late" -> "🌙"
         "buy" -> "🛒"
+        "shop" -> "🛒"
+        "photo" -> "📷"
+        "poll" -> "🗳"
+        "sos" -> "🆘"
         else -> "💬"
     }
 
-    fun label(kind: String): String? = presets.firstOrNull { it.kind == kind }?.label
+    fun mealLabel(s: String?): String = when (s) {
+        "yes" -> "🍚 いる"
+        "no" -> "🙅 いらない"
+        "late" -> "🌙 遅れて食べる"
+        else -> "❔ まだ"
+    }
 }
 
 object TimeFmt {
@@ -101,6 +230,17 @@ object TimeFmt {
             now.get(Calendar.DAY_OF_YEAR) == c.get(Calendar.DAY_OF_YEAR)
         val pattern = if (sameDay) "H:mm" else "M/d H:mm"
         return SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms))
+    }
+
+    private val week = listOf("月", "火", "水", "木", "金", "土", "日")
+
+    fun day(d: LocalDate, today: LocalDate): String {
+        val base = "${d.monthValue}/${d.dayOfMonth}（${week[d.dayOfWeek.value - 1]}）"
+        return when (d) {
+            today -> "今日 $base"
+            today.plusDays(1) -> "明日 $base"
+            else -> base
+        }
     }
 }
 

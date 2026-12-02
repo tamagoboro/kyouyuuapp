@@ -40,7 +40,14 @@ object Api {
         "invalid_code" -> "招待コードが違います"
         "name_required" -> "名前を入れてください"
         "body_required" -> "伝言を入れてください"
-        "not_found" -> "その伝言は見つかりません"
+        "not_found" -> "見つかりませんでした（消されたかも）"
+        "options_required" -> "選択肢を2つ以上入れてください"
+        "too_many_options" -> "選択肢は8つまでです"
+        "photo_too_big" -> "写真が大きすぎます"
+        "title_required" -> "予定の名前を入れてください"
+        "bad_time" -> "時刻は 07:00 の形で入れてください"
+        "too_many_items" -> "買い物リストがいっぱいです"
+        "too_many_routines" -> "くり返しは20個までです"
         else -> "エラーが起きました（$code）"
     }
 
@@ -82,12 +89,52 @@ object Api {
     fun feed(token: String): String =
         rpc("kazoku_feed", JSONObject().put("p_token", token).put("p_limit", 60))
 
-    fun post(token: String, kind: String, body: String) {
-        rpc("kazoku_post", JSONObject().put("p_token", token).put("p_kind", kind).put("p_body", body))
+    private fun t(token: String): JSONObject = JSONObject().put("p_token", token)
+
+    fun send(token: String, kind: String, body: String, emoji: String? = null,
+             options: List<String>? = null, photoB64: String? = null) {
+        val a = t(token).put("p_kind", kind).put("p_body", body)
+            .put("p_emoji", emoji ?: JSONObject.NULL)
+            .put("p_options", if (options != null) JSONArray(options) else JSONObject.NULL)
+            .put("p_photo", photoB64 ?: JSONObject.NULL)
+        rpc("kazoku_send", a)
     }
 
-    fun ack(token: String, id: Long) {
-        rpc("kazoku_ack", JSONObject().put("p_token", token).put("p_message_id", id))
+    /** 写真（base64）。無ければnull */
+    fun photo(token: String, id: Long): String? {
+        val r = rpc("kazoku_photo", t(token).put("p_message_id", id)).trim()
+        if (r == "null" || r.isEmpty()) return null
+        return JSONArray("[$r]").optString(0).takeIf { it.isNotEmpty() }
+    }
+
+    fun react(token: String, id: Long, reaction: String) {
+        rpc("kazoku_react", t(token).put("p_message_id", id).put("p_reaction", reaction))
+    }
+    fun vote(token: String, id: Long, idx: Int) { rpc("kazoku_vote", t(token).put("p_message_id", id).put("p_idx", idx)) }
+    fun pin(token: String, id: Long) { rpc("kazoku_pin", t(token).put("p_message_id", id)) }
+    fun nudge(token: String, id: Long) { rpc("kazoku_nudge", t(token).put("p_message_id", id)) }
+    fun setStatus(token: String, status: String?) {
+        rpc("kazoku_set_status", t(token).put("p_status", status ?: JSONObject.NULL))
+    }
+    fun setMeal(token: String, status: String?) {
+        rpc("kazoku_set_meal", t(token).put("p_status", status ?: JSONObject.NULL))
+    }
+    fun itemAdd(token: String, name: String) { rpc("kazoku_item_add", t(token).put("p_name", name)) }
+    fun itemToggle(token: String, id: Long) { rpc("kazoku_item_toggle", t(token).put("p_item_id", id)) }
+    fun itemDelete(token: String, id: Long) { rpc("kazoku_item_delete", t(token).put("p_item_id", id)) }
+    fun itemsClearDone(token: String) { rpc("kazoku_items_clear_done", t(token)) }
+    fun eventAdd(token: String, day: String, time: String?, title: String, yearly: Boolean) {
+        rpc("kazoku_event_add", t(token).put("p_day", day).put("p_time", time ?: JSONObject.NULL)
+            .put("p_title", title).put("p_yearly", yearly))
+    }
+    fun eventDelete(token: String, id: Long) { rpc("kazoku_event_delete", t(token).put("p_event_id", id)) }
+    fun routineAdd(token: String, hhmm: String, days: Int, kind: String, body: String) {
+        rpc("kazoku_routine_add", t(token).put("p_hhmm", hhmm).put("p_days", days).put("p_kind", kind).put("p_body", body))
+    }
+    fun routineDelete(token: String, id: Long) { rpc("kazoku_routine_delete", t(token).put("p_routine_id", id)) }
+    fun setPresets(token: String, presets: List<Preset>?) {
+        val arr: Any = if (presets == null) JSONObject.NULL else JSONArray().also { a -> presets.forEach { a.put(it.toJson()) } }
+        rpc("kazoku_set_presets", t(token).put("p_presets", arr))
     }
 
     fun delete(token: String, id: Long) {

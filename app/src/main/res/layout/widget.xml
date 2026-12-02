@@ -42,9 +42,13 @@
         android:orientation="vertical"
         android:paddingTop="6dp">
 
+        <TextView android:id="@+id/people" style="@style/WidgetLine"
+            android:textColor="#8A5A2E" android:textSize="12sp" />
         <TextView android:id="@+id/line1" style="@style/WidgetLine" />
         <TextView android:id="@+id/line2" style="@style/WidgetLine" />
         <TextView android:id="@+id/line3" style="@style/WidgetLine" />
+        <TextView android:id="@+id/info" style="@style/WidgetLine"
+            android:textColor="#8A5A2E" android:textSize="12sp" />
     </LinearLayout>
 
     <TextView
@@ -71,6 +75,8 @@
             android:layout_marginEnd="6dp"
             android:gravity="center"
             android:text="🏠 今から帰る"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -83,6 +89,8 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="🙅 ご飯いらない"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textColor="#3E2C1C"
             android:textSize="13sp"
             android:background="@drawable/widget_btn" />

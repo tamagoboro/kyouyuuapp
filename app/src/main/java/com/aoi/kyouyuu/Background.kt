@@ -32,6 +32,7 @@ class KyouyuuApp : Application() {
         Notifier.createChannels(this)
         Repo.init(this)
         if (Prefs.token(this) != null) RefreshWorker.schedule(this)
+        Alarms.schedule(this)
     }
 }
 
@@ -46,19 +47,33 @@ class ActionReceiver : BroadcastReceiver() {
                     when (intent.action) {
                         ACTION_POST -> {
                             val kind = intent.getStringExtra(EXTRA_KIND) ?: "text"
-                            val body = intent.getStringExtra(EXTRA_BODY) ?: Kinds.label(kind) ?: ""
+                            val body = intent.getStringExtra(EXTRA_BODY) ?: ""
+                            val emoji = intent.getStringExtra(EXTRA_EMOJI)
                             Prefs.setWidgetStatus(app, "送信中…")
                             FamilyWidget.updateAll(app)
-                            val err = Repo.post(app, kind, body)
+                            val err = Repo.send(app, kind, body, emoji)
                             Prefs.setWidgetStatus(app, err ?: "「$body」を送りました")
                             FamilyWidget.updateAll(app)
                         }
-                        ACTION_ACK -> {
+                        ACTION_REACT -> {
                             val id = intent.getLongExtra(EXTRA_ID, -1L)
+                            val r = intent.getStringExtra(EXTRA_REACTION) ?: "👍"
                             if (id > 0) {
                                 NotificationManagerCompat.from(app).cancel(Notifier.msgNotifId(id))
-                                Repo.ack(app, id)
+                                val f = Repo.cachedFeed(app)
+                                val cur = f?.messages?.firstOrNull { it.id == id }?.reactionOf(f.me)
+                                if (cur != r) Repo.react(app, id, r) // 同じ返事を押して消えないように
                             }
+                        }
+                        ACTION_MEAL -> {
+                            val rid = intent.getLongExtra(EXTRA_ID, -1L)
+                            NotificationManagerCompat.from(app).cancel(Notifier.routineNotifId(rid))
+                            val s = when (intent.getStringExtra(EXTRA_KIND)) {
+                                "meal" -> "yes"
+                                "nomeal" -> "no"
+                                else -> "late"
+                            }
+                            Repo.setMeal(app, s)
                         }
                         ACTION_REFRESH -> {
                             Prefs.setWidgetStatus(app, "更新中…")
@@ -78,7 +93,10 @@ class ActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_POST = "com.aoi.kyouyuu.POST"
-        const val ACTION_ACK = "com.aoi.kyouyuu.ACK"
+        const val ACTION_REACT = "com.aoi.kyouyuu.REACT"
+        const val ACTION_MEAL = "com.aoi.kyouyuu.MEAL"
+        const val EXTRA_EMOJI = "emoji"
+        const val EXTRA_REACTION = "reaction"
         const val ACTION_REFRESH = "com.aoi.kyouyuu.REFRESH"
         const val EXTRA_KIND = "kind"
         const val EXTRA_BODY = "body"
@@ -87,15 +105,20 @@ class ActionReceiver : BroadcastReceiver() {
         private fun pi(c: Context, req: Int, i: Intent): PendingIntent =
             PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-        fun postIntent(c: Context, kind: String, req: Int): PendingIntent =
-            pi(c, req, Intent(c, ActionReceiver::class.java).setAction(ACTION_POST).putExtra(EXTRA_KIND, kind))
+        fun postIntent(c: Context, p: Preset, req: Int): PendingIntent =
+            pi(c, req, Intent(c, ActionReceiver::class.java).setAction(ACTION_POST)
+                .putExtra(EXTRA_KIND, p.kind).putExtra(EXTRA_BODY, p.label).putExtra(EXTRA_EMOJI, p.emoji))
 
         fun refreshIntent(c: Context): PendingIntent =
             pi(c, 50, Intent(c, ActionReceiver::class.java).setAction(ACTION_REFRESH))
 
-        fun ackIntent(c: Context, id: Long): PendingIntent =
-            pi(c, 100000 + (id % 100000).toInt(),
-                Intent(c, ActionReceiver::class.java).setAction(ACTION_ACK).putExtra(EXTRA_ID, id))
+        fun reactIntent(c: Context, id: Long, r: String, n: Int): PendingIntent =
+            pi(c, 100000 + (id % 50000).toInt() * 4 + n,
+                Intent(c, ActionReceiver::class.java).setAction(ACTION_REACT).putExtra(EXTRA_ID, id).putExtra(EXTRA_REACTION, r))
+
+        fun mealIntent(c: Context, kind: String, routineId: Long): PendingIntent =
+            pi(c, 60 + listOf("meal", "nomeal", "late").indexOf(kind),
+                Intent(c, ActionReceiver::class.java).setAction(ACTION_MEAL).putExtra(EXTRA_KIND, kind).putExtra(EXTRA_ID, routineId))
     }
 }
 
@@ -159,6 +182,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 SyncService.startIfEnabled(context)
                 if (Prefs.token(context) != null) RefreshWorker.schedule(context)
+                Alarms.schedule(context)
                 FamilyWidget.updateAll(context)
             }
         }
