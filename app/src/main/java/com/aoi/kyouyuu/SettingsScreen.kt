@@ -165,6 +165,25 @@ fun SettingsScreen(onBack: () -> Unit, onLeft: () -> Unit) {
                 }
             }
 
+            LookSection()
+
+            SectionCard("📱 ウィジェット") {
+                Text("ボタンを押すと、ホーム画面に置く画面が出ます", fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                val widgets = listOf(
+                    "大きい（伝言・ボタン2つ）" to FamilyWidget::class.java,
+                    "小さい「今から帰る」ボタン" to SmallWidget::class.java,
+                    "家族の今どこ（細長い）" to StatusWidget::class.java,
+                )
+                for ((label, cls) in widgets) {
+                    OutlinedButton(onClick = {
+                        if (!Widgets.requestPin(context, cls)) context.toast("ホーム画面を長押し →「ウィジェット」→「おうち伝言板」から置いてください")
+                    }, modifier = Modifier.fillMaxWidth()) { Text("＋ $label") }
+                }
+            }
+
+            UpdateSection()
+
             SectionCard("その他") {
                 Text("ホーム画面を長押し →「ウィジェット」→「おうち伝言板」で、ウィジェットを置けます。ボタンには定型ボタンの1・2番目が出ます", fontSize = 13.sp)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -603,4 +622,55 @@ private fun PlaceDialog(onDismiss: () -> Unit, onSaved: (Place) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("やめる") } },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookSection() {
+    val context = LocalContext.current
+    SectionCard("🎨 見た目") {
+        Text("画面の色", fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("スマホに合わせる", "ライト", "ダーク").forEachIndexed { i, label ->
+                FilterChip(selected = Look.theme == i, onClick = { Look.setThemeMode(context, i) }, label = { Text(label) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("文字の大きさ", fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((v, label) in Look.fontScales) {
+                FilterChip(selected = Look.fontScale == v, onClick = { Look.setFont(context, v) }, label = { Text(label) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val update by Updater.available.collectAsState()
+    val progress by Updater.progress.collectAsState()
+    var msg by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    SectionCard("🔄 アプリの更新") {
+        Text("いまの版：ビルド #${BuildConfig.VERSION_CODE}", fontSize = 13.sp)
+        if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = Ink.copy(alpha = 0.7f))
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !checking, onClick = {
+                checking = true
+                scope.launch { msg = Updater.check(context, force = true); checking = false }
+            }) { Text(if (checking) "確認中…" else "更新を確認") }
+            val u = update
+            if (u != null) {
+                Button(enabled = progress == null, onClick = {
+                    if (!Updater.canInstall(context)) {
+                        context.toast("「この提供元のアプリを許可」をオンにして、もう一度押してください")
+                        Updater.openInstallPermission(context)
+                    } else scope.launch { Updater.downloadAndInstall(context, u)?.let { context.toast(it) } }
+                }) { Text(progress?.let { "$it%" } ?: "#${u.build} に更新") }
+            }
+        }
+    }
 }

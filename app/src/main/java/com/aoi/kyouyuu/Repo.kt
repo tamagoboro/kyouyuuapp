@@ -31,6 +31,9 @@ object Repo {
 
     @Volatile var appVisible = false
 
+    /** 最後に送った伝言（取り消し用） */
+    @Volatile var lastSentId = 0L
+
     /** Googleカレンダーの選択が変わったら増やす（画面の読み直し用） */
     val gcalTick = MutableStateFlow(0)
 
@@ -113,7 +116,7 @@ object Repo {
     suspend fun send(c: Context, kind: String, body: String, emoji: String? = null,
                      options: List<String>? = null, photoB64: String? = null): String? =
         write(c) {
-            Api.send(it, kind, body, emoji, options, photoB64)
+            lastSentId = Api.send(it, kind, body, emoji, options, photoB64)
             if (kind == "late") Api.setMeal(it, "late") // 遅くなる → ご飯は遅れて食べる
         }
 
@@ -124,6 +127,12 @@ object Repo {
     suspend fun pin(c: Context, id: Long): String? = write(c) { Api.pin(it, id) }
     suspend fun nudge(c: Context, id: Long): String? = write(c) { Api.nudge(it, id) }
     suspend fun delete(c: Context, id: Long): String? = write(c) { Api.delete(it, id) }
+
+    /** 送ったばかりの伝言を取り消す（ご飯表も元に戻す） */
+    suspend fun undoSend(c: Context, id: Long, kind: String): String? = write(c) {
+        Api.delete(it, id)
+        if (kind == "nomeal" || kind == "late" || kind == "meal") Api.setMeal(it, null)
+    }
     suspend fun rename(c: Context, name: String): String? = write(c) { Api.rename(it, name) }
     suspend fun setStatus(c: Context, s: String?): String? = write(c) { Api.setStatus(it, s) }
     suspend fun setMeal(c: Context, s: String?): String? = write(c) { Api.setMeal(it, s) }
@@ -161,10 +170,10 @@ object Repo {
     }
 
     suspend fun createGroup(c: Context, groupName: String, myName: String): String? =
-        startSession(c) { Api.createGroup(groupName, myName) }
+        startSession(c) { Api.createGroup(groupName, myName).also { Prefs.setJoinedByCode(c, false) } }
 
     suspend fun join(c: Context, code: String, myName: String): String? =
-        startSession(c) { Api.join(code, myName) }
+        startSession(c) { Api.join(code, myName).also { Prefs.setJoinedByCode(c, true) } }
 
     private suspend fun startSession(c: Context, block: () -> org.json.JSONObject): String? =
         withContext(Dispatchers.IO) {
@@ -172,6 +181,7 @@ object Repo {
             try {
                 val s = block()
                 Prefs.saveSession(app, s)
+                Prefs.setOnboarded(app, false) // 参加したら案内を出す
                 _loggedIn.value = true
                 _feed.value = null
                 refresh(app)

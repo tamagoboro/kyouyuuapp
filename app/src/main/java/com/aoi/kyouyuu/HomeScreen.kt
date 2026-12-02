@@ -24,6 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -36,7 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -58,6 +64,33 @@ fun MainScreen(onSettings: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirmSos by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
+    val snackbar = remember { SnackbarHostState() }
+    var lastSeen by remember { mutableLongStateOf(Prefs.lastSeenMsg(context)) }
+    var showGuide by remember { mutableStateOf(!Prefs.onboarded(context)) }
+    LaunchedEffect(tab, feed) {
+        val maxId = feed?.messages?.maxOfOrNull { it.id } ?: 0L
+        if (tab == 0 && maxId > lastSeen) {
+            lastSeen = maxId
+            Prefs.setLastSeenMsg(context, maxId)
+        }
+    }
+    val update by Updater.available.collectAsState()
+    val dlProgress by Updater.progress.collectAsState()
+    LaunchedEffect(Unit) { Updater.check(context) }
+    val unread = feed?.let { f -> f.messages.count { it.id > lastSeen && it.memberId != f.me } } ?: 0
+
+    fun onSent(id: Long, kind: String, body: String) {
+        if (id <= 0) return
+        scope.launch {
+            val timer = launch { delay(5000); snackbar.currentSnackbarData?.dismiss() }
+            val r = snackbar.showSnackbar("「$body」を送りました", actionLabel = "取り消す",
+                duration = SnackbarDuration.Indefinite)
+            timer.cancel()
+            if (r == SnackbarResult.ActionPerformed) {
+                context.toast(Repo.undoSend(context, id, kind) ?: "取り消しました")
+            }
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -68,6 +101,7 @@ fun MainScreen(onSettings: () -> Unit) {
 
     Scaffold(
         containerColor = Cream,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -77,7 +111,7 @@ fun MainScreen(onSettings: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Cream),
                 actions = {
                     Box(
-                        Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFEBEE))
+                        Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp)).background(ErrorBg)
                             .combinedClickable(
                                 onClick = { context.toast("SOSは長押しで送れます") },
                                 onLongClick = { confirmSos = true },
@@ -91,12 +125,12 @@ fun MainScreen(onSettings: () -> Unit) {
             )
         },
         bottomBar = {
-            Column(Modifier.fillMaxWidth().background(Color.White)) {
+            Column(Modifier.fillMaxWidth().background(Paper)) {
                 if (tab == 0) {
-                    Composer(feed, Modifier.then(if (imeVisible) Modifier.imePadding() else Modifier))
+                    Composer(feed, Modifier.then(if (imeVisible) Modifier.imePadding() else Modifier), onSent = ::onSent)
                 }
                 if (!imeVisible) {
-                    NavigationBar(containerColor = Color.White) {
+                    NavigationBar(containerColor = Paper) {
                         val openCount = feed?.openItems?.size ?: 0
                         val tabs = listOf("💬" to "伝言", "🛒" to (if (openCount > 0) "買い物 $openCount" else "買い物"),
                             "🍚" to "今日", "📅" to "予定")
@@ -104,7 +138,13 @@ fun MainScreen(onSettings: () -> Unit) {
                             NavigationBarItem(
                                 selected = tab == i,
                                 onClick = { tab = i },
-                                icon = { Text(icon, fontSize = 20.sp) },
+                                icon = {
+                                    if (i == 0 && unread > 0 && tab != 0) {
+                                        BadgedBox(badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                                            Text(icon, fontSize = 20.sp)
+                                        }
+                                    } else Text(icon, fontSize = 20.sp)
+                                },
                                 label = { Text(label) },
                             )
                         }
@@ -120,10 +160,26 @@ fun MainScreen(onSettings: () -> Unit) {
         ) {
             val f = feed
             Column(Modifier.fillMaxSize()) {
+                update?.let { u ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                            .background(Peach, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (dlProgress != null) "ダウンロード中… ${dlProgress}%" else "🎉 新しい版があります（#${u.build}）",
+                            fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Button(enabled = dlProgress == null, onClick = {
+                            if (!Updater.canInstall(context)) {
+                                context.toast("「この提供元のアプリを許可」をオンにして、もう一度押してください")
+                                Updater.openInstallPermission(context)
+                            } else scope.launch { Updater.downloadAndInstall(context, u)?.let { context.toast(it) } }
+                        }) { Text("更新する") }
+                    }
+                }
                 error?.let { e ->
                     Text("⚠ $e", color = Danger, fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                            .background(Color(0xFFFFEBEE), RoundedCornerShape(8.dp)).padding(10.dp))
+                            .background(ErrorBg, RoundedCornerShape(8.dp)).padding(10.dp))
                 }
                 if (f == null) {
                     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
@@ -137,6 +193,17 @@ fun MainScreen(onSettings: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showGuide && feed != null) {
+        GuideDialog(feed!!, onClose = {
+            showGuide = false
+            Prefs.setOnboarded(context, true)
+        }, onOpenSettings = {
+            showGuide = false
+            Prefs.setOnboarded(context, true)
+            onSettings()
+        })
     }
 
     if (confirmSos) {
@@ -164,13 +231,14 @@ fun MainScreen(onSettings: () -> Unit) {
 // ===================== 入力欄 =====================
 
 @Composable
-private fun Composer(feed: Feed?, modifier: Modifier) {
+private fun Composer(feed: Feed?, modifier: Modifier, onSent: (Long, String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     var text by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var showPoll by remember { mutableStateOf(false) }
-    var photoMenu by remember { mutableStateOf(false) }
+    var plusMenu by remember { mutableStateOf(false) }
     var pendingPhoto by remember { mutableStateOf<Uri?>(null) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -180,14 +248,22 @@ private fun Composer(feed: Feed?, modifier: Modifier) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (ok) pendingPhoto = cameraUri
     }
+    val voice = rememberVoiceInput { said -> text = (if (text.isBlank()) "" else "$text ") + said }
 
     fun send(kind: String, body: String, emoji: String? = null) {
         if (sending || body.isBlank()) return
         sending = true
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
             val err = Repo.send(context, kind, body, emoji)
             sending = false
-            if (err != null) context.toast(err) else if (kind == "text") text = ""
+            if (err != null) {
+                context.toast(err)
+            } else {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (kind == "text") text = ""
+                onSent(Repo.lastSentId, kind, body)
+            }
         }
     }
 
@@ -206,21 +282,24 @@ private fun Composer(feed: Feed?, modifier: Modifier) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
-                IconButton(onClick = { photoMenu = true }) { Text("📷", fontSize = 20.sp) }
-                DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
-                    DropdownMenuItem(text = { Text("カメラで撮る") }, onClick = {
-                        photoMenu = false
+                IconButton(onClick = { plusMenu = true }) { Icon(Icons.Filled.Add, contentDescription = "写真・投票") }
+                DropdownMenu(expanded = plusMenu, onDismissRequest = { plusMenu = false }) {
+                    DropdownMenuItem(text = { Text("📷 カメラで撮る") }, onClick = {
+                        plusMenu = false
                         val u = Photos.cameraUri(context)
                         cameraUri = u
                         try { camera.launch(u) } catch (e: Exception) { context.toast("カメラを開けませんでした") }
                     })
-                    DropdownMenuItem(text = { Text("写真を選ぶ") }, onClick = {
-                        photoMenu = false
+                    DropdownMenuItem(text = { Text("🖼 写真を選ぶ") }, onClick = {
+                        plusMenu = false
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    })
+                    DropdownMenuItem(text = { Text("🗳 みんなに聞く（投票）") }, onClick = {
+                        plusMenu = false
+                        showPoll = true
                     })
                 }
             }
-            IconButton(onClick = { showPoll = true }) { Text("🗳", fontSize = 20.sp) }
             OutlinedTextField(
                 value = text, onValueChange = { text = it.take(500) },
                 placeholder = { Text("伝言を書く") },
@@ -229,8 +308,12 @@ private fun Composer(feed: Feed?, modifier: Modifier) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send("text", text) }),
             )
-            IconButton(onClick = { send("text", text) }, enabled = !sending && text.isNotBlank()) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "送る", tint = Brand)
+            if (text.isBlank()) {
+                IconButton(onClick = voice) { Icon(Icons.Filled.Mic, contentDescription = "声で入力", tint = Brand) }
+            } else {
+                IconButton(onClick = { send("text", text) }, enabled = !sending) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "送る", tint = Brand)
+                }
             }
         }
     }
@@ -242,6 +325,23 @@ private fun Composer(feed: Feed?, modifier: Modifier) {
             pendingPhoto = null
             text = ""
         })
+    }
+}
+
+/** 🎤 声で入力。結果の文字を onText に渡す。押したときに呼ぶ関数を返す */
+@Composable
+fun rememberVoiceInput(onText: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val list = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+        list?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onText)
+    }
+    return {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "話してください")
+        try { launcher.launch(i) } catch (e: Exception) { context.toast("このスマホでは声の入力が使えません") }
     }
 }
 
@@ -372,9 +472,9 @@ private fun MessageCard(f: Feed, m: Message) {
     }
 
     val bg = when {
-        m.kind == "sos" -> Color(0xFFFFEBEE)
-        mine -> Color(0xFFFFF0E2)
-        else -> Color.White
+        m.kind == "sos" -> ErrorBg
+        mine -> MineBg
+        else -> Paper
     }
     Box {
         Card(
@@ -384,12 +484,17 @@ private fun MessageCard(f: Feed, m: Message) {
         ) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.icon, fontSize = 22.sp)
+                    Avatar(m.memberId, f.nameOf(m.memberId))
                     Spacer(Modifier.width(8.dp))
+                    Text(m.icon, fontSize = 18.sp)
+                    Spacer(Modifier.width(4.dp))
                     Text(f.nameOf(m.memberId) + if (mine) "（自分）" else "", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        modifier = Modifier.weight(1f))
+                        color = MemberLook.color(m.memberId), modifier = Modifier.weight(1f))
                     if (m.pinned) Text("📌 ", fontSize = 13.sp)
                     Text(TimeFmt.short(m.at), fontSize = 12.sp, color = Ink.copy(alpha = 0.6f))
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "メニュー", tint = Ink.copy(alpha = 0.5f))
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(m.body, fontSize = 18.sp, fontWeight = if (m.kind == "sos") FontWeight.Bold else FontWeight.Normal,
@@ -507,4 +612,77 @@ private fun PhotoThumb(id: Long, modifier: Modifier) {
             contentAlignment = Alignment.Center,
         ) { Text("📷 写真を読み込み中…（タップで再読み込み）", fontSize = 12.sp) }
     }
+}
+
+// ===================== はじめての案内 =====================
+
+@Composable
+private fun GuideDialog(f: Feed, onClose: () -> Unit, onOpenSettings: () -> Unit) {
+    val context = LocalContext.current
+    val joined = Prefs.joinedByCode(context)
+    val code = formatInvite(f.inviteCode)
+    var step by remember { mutableIntStateOf(0) }
+    var widgetAsked by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("はじめに（${step + 1}/3）") },
+        text = {
+            Column {
+                when (step) {
+                    0 -> if (joined) {
+                        Text("✅ 「${f.groupName}」に参加できました！", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("ほかの家族も招待したいときは、⚙設定の招待コードを送ってください。", fontSize = 14.sp)
+                    } else {
+                        Text("👨‍👩‍👧 家族を招待しよう", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("このコードを家族に送ります。家族はアプリを入れて「招待コードで参加」に入れるだけです。", fontSize = 14.sp)
+                        Text(code, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                            modifier = Modifier.padding(vertical = 8.dp))
+                        Button(onClick = {
+                            val msg = "「おうち伝言板」に参加してね！\n招待コード：$code"
+                            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(android.content.Intent.EXTRA_TEXT, msg)
+                            context.startActivity(android.content.Intent.createChooser(i, "招待コードを送る"))
+                        }) { Text("招待コードを送る") }
+                    }
+                    1 -> {
+                        Text("📱 ウィジェットを置こう", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("ホーム画面から、アプリを開かずに「今から帰る」を送ったり伝言を見たりできます。", fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            widgetAsked = true
+                            if (!Widgets.requestPin(context, FamilyWidget::class.java)) {
+                                context.toast("ホーム画面を長押し →「ウィジェット」→「おうち伝言板」から置いてください")
+                            }
+                        }) { Text("ホーム画面に置く") }
+                        if (widgetAsked) Text("出てきた画面で「追加」を押してください", fontSize = 12.sp,
+                            color = Ink.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
+                        Text("小さい「今から帰る」ボタンや、家族の今どこだけのウィジェットもあります", fontSize = 12.sp,
+                            color = Ink.copy(alpha = 0.6f), modifier = Modifier.padding(top = 6.dp))
+                    }
+                    else -> {
+                        Text("📍 場所を登録しよう", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("家や学校・会社を登録すると、1時間に1回「🏠家」のように自動で家族に表示されます。家にいるときに登録するのがかんたんです。",
+                            fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onOpenSettings) { Text("場所を登録する（設定を開く）") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (step < 2) Button(onClick = { step++ }) { Text("次へ") }
+            else Button(onClick = onClose) { Text("はじめる") }
+        },
+        dismissButton = {
+            Row {
+                if (step > 0) TextButton(onClick = { step-- }) { Text("戻る") }
+                TextButton(onClick = onClose) { Text("あとで") }
+            }
+        },
+    )
 }

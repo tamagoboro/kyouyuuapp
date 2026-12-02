@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,31 +50,64 @@ private fun rememberAct(): (suspend () -> String?) -> Unit {
 
 // ===================== 買い物 =====================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShoppingTab(f: Feed) {
     val context = LocalContext.current
     val act = rememberAct()
     var name by remember { mutableStateOf("") }
+    var hist by remember { mutableStateOf(Prefs.itemHistory(context)) }
+    val voice = rememberVoiceInput { said -> name = (if (name.isBlank()) "" else "$name、") + said }
+
+    /** 「牛乳、卵 パン」→ 3つに分けて追加 */
+    fun addAll(raw: String) {
+        val names = raw.split(Regex("[、,，・\\n　 ]+"))
+            .map { it.trim().removeSuffix("買ってきて").removeSuffix("を").trim() }
+            .filter { it.isNotEmpty() }.distinct().take(20)
+        if (names.isEmpty()) return
+        Prefs.addItemHistory(context, names)
+        hist = Prefs.itemHistory(context)
+        act {
+            var err: String? = null
+            for (n in names) err = Repo.itemAdd(context, n) ?: err
+            err ?: if (names.size > 1) "${names.size}こ追加しました" else null
+        }
+    }
 
     fun add() {
         val n = name.trim()
         if (n.isEmpty()) return
         name = ""
-        act { Repo.itemAdd(context, n) }
+        addAll(n)
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(40) },
-                    placeholder = { Text("牛乳、卵…") }, singleLine = true,
+                    value = name, onValueChange = { name = it.take(200) },
+                    placeholder = { Text("牛乳、卵、パン（まとめてOK）") }, singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = voice) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.Mic, contentDescription = "声で入力", tint = Brand)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { add() }, enabled = name.isNotBlank()) { Text("追加") }
+            }
+        }
+        val openNames = f.items.filter { !it.done }.map { it.name }.toSet()
+        val suggestions = hist.entries.sortedByDescending { it.value }.map { it.key }.filter { it !in openNames }.take(12)
+        if (suggestions.isNotEmpty()) {
+            item {
+                Text("よく買うもの（タップで追加）", fontSize = 12.sp, color = Ink.copy(alpha = 0.6f))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (s in suggestions) SuggestionChip(onClick = { addAll(s) }, label = { Text(s) })
+                }
             }
         }
         item {
@@ -104,7 +138,7 @@ fun ShoppingTab(f: Feed) {
 private fun ItemRow(f: Feed, i: Item) {
     val context = LocalContext.current
     val act = rememberAct()
-    Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Paper)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = i.done, onCheckedChange = { act { Repo.itemToggle(context, i.id) } })
             Column(Modifier.weight(1f)) {
@@ -223,7 +257,7 @@ fun CalendarTab(f: Feed) {
         }
         if (list.isEmpty()) item { Text("予定はありません", modifier = Modifier.padding(16.dp), color = Ink.copy(alpha = 0.6f)) }
         items(list) { e ->
-            Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Paper)) {
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     ColorDot(e.color)

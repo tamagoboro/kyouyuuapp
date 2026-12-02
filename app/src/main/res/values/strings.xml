@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">おうち伝言板</string>
     <string name="widget_desc">家族の最新の伝言と「今から帰る」ボタン</string>
+    <string name="widget_small_desc">「今から帰る」だけの小さいボタン</string>
+    <string name="widget_status_desc">家族の今どこ</string>
 </resources>

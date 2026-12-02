@@ -19,7 +19,9 @@ class FamilyWidget : AppWidgetProvider() {
     companion object {
         private val lineIds = intArrayOf(R.id.line1, R.id.line2, R.id.line3)
 
-        fun updateAll(c: Context) {
+        fun updateAll(c: Context) = Widgets.updateAll(c)
+
+        fun render(c: Context) {
             val m = AppWidgetManager.getInstance(c)
             val ids = m.getAppWidgetIds(ComponentName(c, FamilyWidget::class.java))
             if (ids.isNotEmpty()) render(c, m, ids)

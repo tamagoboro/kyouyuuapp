@@ -56,6 +56,27 @@ object Prefs {
         (sp(c).getString("gcal_ids", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }.toSet()
     fun setGcalIds(c: Context, ids: Set<Long>) = sp(c).edit().putString("gcal_ids", ids.joinToString(",")).apply()
 
+    fun lastSeenMsg(c: Context): Long = sp(c).getLong("last_seen_msg", 0L)
+    fun setLastSeenMsg(c: Context, v: Long) = sp(c).edit().putLong("last_seen_msg", v).apply()
+
+    fun onboarded(c: Context): Boolean = sp(c).getBoolean("onboarded", false)
+    fun setOnboarded(c: Context, v: Boolean) = sp(c).edit().putBoolean("onboarded", v).apply()
+    fun joinedByCode(c: Context): Boolean = sp(c).getBoolean("joined_by_code", false)
+    fun setJoinedByCode(c: Context, v: Boolean) = sp(c).edit().putBoolean("joined_by_code", v).apply()
+
+    /** 買い物で入れたことのある名前と回数（候補用） */
+    fun itemHistory(c: Context): Map<String, Int> {
+        val o = try { JSONObject(sp(c).getString("item_hist", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        return o.keys().asSequence().associateWith { o.optInt(it) }
+    }
+    fun addItemHistory(c: Context, names: List<String>) {
+        val m = itemHistory(c).toMutableMap()
+        names.forEach { m[it] = (m[it] ?: 0) + 1 }
+        val top = m.entries.sortedByDescending { it.value }.take(60)
+        val o = JSONObject(); top.forEach { o.put(it.key, it.value) }
+        sp(c).edit().putString("item_hist", o.toString()).apply()
+    }
+
     fun alwaysOn(c: Context): Boolean = sp(c).getBoolean("always_on", true)
     fun setAlwaysOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("always_on", v).apply()
 

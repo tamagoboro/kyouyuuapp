@@ -24,11 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-val Brand = Color(0xFFE07A3F)
-val Cream = Color(0xFFFFF8EF)
-val Ink = Color(0xFF3E2C1C)
-val Peach = Color(0xFFFFE3CF)
-val Danger = Color(0xFFC62828)
 
 fun Context.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
@@ -39,19 +34,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Repo.init(this)
+        Look.load(this)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Brand,
-                    onPrimary = Color.White,
-                    secondaryContainer = Peach,
-                    onSecondaryContainer = Ink,
-                    background = Cream,
-                    surface = Cream,
-                    onSurface = Ink,
-                    surfaceContainer = Color.White,
-                )
-            ) {
+            KyouyuuTheme {
                 Surface(Modifier.fillMaxSize(), color = Cream) { Root(onSessionChanged = { onSessionChanged() }) }
             }
         }
@@ -183,7 +168,7 @@ private fun SetupScreen(onDone: () -> Unit) {
 @Composable
 fun SectionCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = Paper),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier.fillMaxWidth(),
     ) {

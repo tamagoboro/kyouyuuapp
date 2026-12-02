@@ -90,10 +90,16 @@ object Notifier {
             .setContentIntent(openAppIntent(c))
         if (!sos) b.setGroup("family")
         if (m.kind != "poll") {
-            for ((i, r) in Kinds.reactions.take(3).withIndex()) {
+            for ((i, r) in Kinds.reactions.take(2).withIndex()) {
                 b.addAction(0, "${r.first} ${r.second}", ActionReceiver.reactIntent(c, m.id, r.first, i))
             }
         }
+        // 通知から直接返信
+        val input = androidx.core.app.RemoteInput.Builder(ActionReceiver.KEY_REPLY).setLabel("返信を書く").build()
+        b.addAction(
+            NotificationCompat.Action.Builder(0, "↩ 返信", ActionReceiver.replyIntent(c, m.id, m.body))
+                .addRemoteInput(input).setAllowGeneratedReplies(true).build()
+        )
         return b.build()
     }
 

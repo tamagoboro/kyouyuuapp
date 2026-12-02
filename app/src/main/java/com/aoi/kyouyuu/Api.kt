@@ -92,12 +92,12 @@ object Api {
     private fun t(token: String): JSONObject = JSONObject().put("p_token", token)
 
     fun send(token: String, kind: String, body: String, emoji: String? = null,
-             options: List<String>? = null, photoB64: String? = null) {
+             options: List<String>? = null, photoB64: String? = null): Long {
         val a = t(token).put("p_kind", kind).put("p_body", body)
             .put("p_emoji", emoji ?: JSONObject.NULL)
             .put("p_options", if (options != null) JSONArray(options) else JSONObject.NULL)
             .put("p_photo", photoB64 ?: JSONObject.NULL)
-        rpc("kazoku_send", a)
+        return rpc("kazoku_send", a).trim().toLongOrNull() ?: 0L
     }
 
     /** 写真（base64）。無ければnull */

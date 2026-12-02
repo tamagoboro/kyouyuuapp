@@ -52,6 +52,7 @@ class ActionReceiver : BroadcastReceiver() {
                             Prefs.setWidgetStatus(app, "送信中…")
                             FamilyWidget.updateAll(app)
                             val err = Repo.send(app, kind, body, emoji)
+                            Widgets.buzz(app, err == null)
                             Prefs.setWidgetStatus(app, err ?: "「$body」を送りました")
                             FamilyWidget.updateAll(app)
                         }
@@ -74,6 +75,17 @@ class ActionReceiver : BroadcastReceiver() {
                                 else -> "late"
                             }
                             Repo.setMeal(app, s)
+                        }
+                        ACTION_REPLY -> {
+                            val id = intent.getLongExtra(EXTRA_ID, -1L)
+                            val reply = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
+                                ?.getCharSequence(KEY_REPLY)?.toString()?.trim()
+                            if (!reply.isNullOrEmpty()) {
+                                val orig = (intent.getStringExtra(EXTRA_BODY) ?: "").let { if (it.length > 15) it.take(15) + "…" else it }
+                                val err = Repo.send(app, "text", "「$orig」→ $reply", "↩")
+                                if (err != null) Widgets.buzz(app, false)
+                            }
+                            NotificationManagerCompat.from(app).cancel(Notifier.msgNotifId(id))
                         }
                         ACTION_ANSWER -> {
                             val rid = intent.getLongExtra(EXTRA_ID, -1L)
@@ -103,6 +115,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_REACT = "com.aoi.kyouyuu.REACT"
         const val ACTION_MEAL = "com.aoi.kyouyuu.MEAL"
         const val ACTION_ANSWER = "com.aoi.kyouyuu.ANSWER"
+        const val ACTION_REPLY = "com.aoi.kyouyuu.REPLY"
+        const val KEY_REPLY = "reply"
         const val EXTRA_EMOJI = "emoji"
         const val EXTRA_REACTION = "reaction"
         const val ACTION_REFRESH = "com.aoi.kyouyuu.REFRESH"
@@ -123,6 +137,15 @@ class ActionReceiver : BroadcastReceiver() {
         fun reactIntent(c: Context, id: Long, r: String, n: Int): PendingIntent =
             pi(c, 100000 + (id % 50000).toInt() * 4 + n,
                 Intent(c, ActionReceiver::class.java).setAction(ACTION_REACT).putExtra(EXTRA_ID, id).putExtra(EXTRA_REACTION, r))
+
+        /** 返信の入力欄つき（入力を受け取るため MUTABLE が必要） */
+        fun replyIntent(c: Context, id: Long, body: String): PendingIntent {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            return PendingIntent.getBroadcast(c, 300000 + (id % 50000).toInt(),
+                Intent(c, ActionReceiver::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_ID, id).putExtra(EXTRA_BODY, body),
+                flags)
+        }
 
         fun answerIntent(c: Context, r: Routine, answer: String, n: Int): PendingIntent =
             pi(c, 2000 + (r.id % 300).toInt() * 3 + n,
