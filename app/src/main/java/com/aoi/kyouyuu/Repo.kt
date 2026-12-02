@@ -31,6 +31,9 @@ object Repo {
 
     @Volatile var appVisible = false
 
+    /** Googleカレンダーの選択が変わったら増やす（画面の読み直し用） */
+    val gcalTick = MutableStateFlow(0)
+
     fun init(c: Context) {
         _loggedIn.value = Prefs.token(c) != null
         if (_feed.value == null) {

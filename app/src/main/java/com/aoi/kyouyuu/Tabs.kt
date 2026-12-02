@@ -1,6 +1,8 @@
 package com.aoi.kyouyuu
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,6 +23,22 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+
+@Composable
+fun rememberCalEntries(f: Feed): List<CalEntry> {
+    val context = LocalContext.current
+    val tick by Repo.gcalTick.collectAsState()
+    val fallback = remember(f) {
+        f.upcomingEvents().map { (d, e) ->
+            CalEntry(d, e.time, (if (e.yearly) "🎂 " else "") + e.title,
+                "${f.nameOf(e.by)} が追加" + if (e.yearly) "・毎年" else "", null, e)
+        }
+    }
+    val list by produceState(fallback, f, tick) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GCal.merged(context, f) }
+    }
+    return list
+}
 
 @Composable
 private fun rememberAct(): (suspend () -> String?) -> Unit {
@@ -110,6 +128,7 @@ private fun ItemRow(f: Feed, i: Item) {
 fun TodayTab(f: Feed) {
     val context = LocalContext.current
     val act = rememberAct()
+    val entries = rememberCalEntries(f)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             SectionCard("🍚 今日のご飯（${TimeFmt.day(f.today, f.today)}）") {
@@ -160,20 +179,29 @@ fun TodayTab(f: Feed) {
         }
         item {
             SectionCard("📅 今日・明日の予定") {
-                val soon = f.upcomingEvents().filter { !it.first.isAfter(f.today.plusDays(1)) }
+                val soon = entries.filter { !it.date.isAfter(f.today.plusDays(1)) }
                 if (soon.isEmpty()) Text("予定はありません", color = Ink.copy(alpha = 0.6f))
-                for ((d, e) in soon) EventLine(f, d, e)
+                for (e in soon) EventLine(f, e)
             }
         }
     }
 }
 
 @Composable
-private fun EventLine(f: Feed, d: LocalDate, e: Event) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(TimeFmt.day(d, f.today) + (e.time?.let { " $it" } ?: ""), fontSize = 13.sp, modifier = Modifier.width(140.dp))
-        Text((if (e.yearly) "🎂 " else "") + e.title, fontSize = 15.sp, modifier = Modifier.weight(1f))
+private fun EventLine(f: Feed, e: CalEntry) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        ColorDot(e.color)
+        Text(TimeFmt.day(e.date, f.today) + (e.time?.let { " $it" } ?: ""), fontSize = 13.sp, modifier = Modifier.width(140.dp))
+        Text(e.title, fontSize = 15.sp, modifier = Modifier.weight(1f))
     }
+}
+
+@Composable
+fun ColorDot(color: Int?) {
+    Box(
+        Modifier.padding(end = 8.dp).size(10.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (color != null) androidx.compose.ui.graphics.Color(color) else Brand)
+    )
 }
 
 // ===================== 予定 =====================
@@ -184,7 +212,7 @@ fun CalendarTab(f: Feed) {
     val act = rememberAct()
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Event?>(null) }
-    val list = remember(f) { f.upcomingEvents() }
+    val list = rememberCalEntries(f)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -193,17 +221,23 @@ fun CalendarTab(f: Feed) {
                 modifier = Modifier.padding(top = 4.dp))
         }
         if (list.isEmpty()) item { Text("予定はありません", modifier = Modifier.padding(16.dp), color = Ink.copy(alpha = 0.6f)) }
-        items(list, key = { it.second.id }) { (d, e) ->
+        items(list) { e ->
             Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White)) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(TimeFmt.day(d, f.today) + (e.time?.let { "  $it" } ?: ""), fontSize = 13.sp,
-                            color = if (d == f.today) Brand else Ink.copy(alpha = 0.7f), fontWeight = FontWeight.Bold)
-                        Text((if (e.yearly) "🎂 " else "") + e.title, fontSize = 17.sp)
-                        Text("${f.nameOf(e.by)} が追加" + if (e.yearly) "・毎年" else "", fontSize = 11.sp, color = Ink.copy(alpha = 0.5f))
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ColorDot(e.color)
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text(TimeFmt.day(e.date, f.today) + (e.time?.let { "  $it" } ?: ""), fontSize = 13.sp,
+                            color = if (e.date == f.today) Brand else Ink.copy(alpha = 0.7f), fontWeight = FontWeight.Bold)
+                        Text(e.title, fontSize = 17.sp)
+                        Text(if (e.family != null) "🏠 " + e.sub else "📅 " + e.sub + "（自分だけ）", fontSize = 11.sp,
+                            color = Ink.copy(alpha = 0.5f))
                     }
-                    IconButton(onClick = { deleting = e }) {
-                        Icon(Icons.Filled.Close, contentDescription = "消す", tint = Ink.copy(alpha = 0.4f))
+                    val fam = e.family
+                    if (fam != null) {
+                        IconButton(onClick = { deleting = fam }) {
+                            Icon(Icons.Filled.Close, contentDescription = "消す", tint = Ink.copy(alpha = 0.4f))
+                        }
                     }
                 }
             }

@@ -115,6 +115,8 @@ fun SettingsScreen(onBack: () -> Unit, onLeft: () -> Unit) {
                 OutlinedButton(onClick = { addRoutine = true }) { Text("＋ くり返しを追加") }
             }
 
+            GoogleCalendarSection()
+
             SectionCard("通知") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -322,4 +324,62 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("やめる") } },
     )
+}
+
+@Composable
+private fun GoogleCalendarSection() {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(GCal.hasPermission(context)) }
+    var selected by remember { mutableStateOf(Prefs.gcalIds(context)) }
+    val calendars = remember(granted) { GCal.calendars(context) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        granted = ok
+        if (!ok) context.toast("カレンダーを読む許可がありません")
+    }
+
+    fun save(ids: Set<Long>) {
+        selected = ids
+        Prefs.setGcalIds(context, ids)
+        Repo.gcalTick.value = Repo.gcalTick.value + 1
+        Alarms.schedule(context)
+    }
+
+    SectionCard("📅 Googleカレンダー（自分だけ）") {
+        Text("スマホに入っているGoogleアカウントのカレンダーを、予定タブと「今日」に表示します。家族には送りません。",
+            fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        if (!granted) {
+            Button(onClick = { launcher.launch(android.Manifest.permission.READ_CALENDAR) }) {
+                Text("Googleカレンダーとつなぐ")
+            }
+            return@SectionCard
+        }
+        if (calendars.isEmpty()) {
+            Text("カレンダーが見つかりません。スマホの設定 →「パスワードとアカウント」でGoogleアカウントの「カレンダー」の同期をオンにしてください。",
+                fontSize = 13.sp)
+            return@SectionCard
+        }
+        Text("表示するカレンダーを選んでください", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        var lastAccount = ""
+        for (cal in calendars) {
+            if (cal.account != lastAccount) {
+                lastAccount = cal.account
+                Text((if (cal.isGoogle) "👤 " else "📱 ") + cal.account, fontSize = 12.sp, color = Brand,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = selected.contains(cal.id), onCheckedChange = { on ->
+                    save(if (on) selected + cal.id else selected - cal.id)
+                })
+                ColorDot(cal.color)
+                Text(cal.name, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { save(calendars.filter { it.isGoogle }.map { it.id }.toSet()) }) { Text("Googleを全部") }
+            TextButton(onClick = { save(emptySet()) }) { Text("全部外す") }
+        }
+    }
 }

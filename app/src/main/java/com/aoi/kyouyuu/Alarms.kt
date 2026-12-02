@@ -51,7 +51,7 @@ object Alarms {
                 if (t.isAfter(now)) { consider(t); break }
             }
         }
-        if (Prefs.eventReminder(app) && f.events.isNotEmpty()) {
+        if (Prefs.eventReminder(app) && (f.events.isNotEmpty() || GCal.enabled(app))) {
             val t = today.atTime(EVENT_HOUR, 0)
             consider(if (t.isAfter(now)) t else t.plusDays(1))
         }
@@ -99,8 +99,9 @@ object Alarms {
             if (!wasFired(c, key)) {
                 markFired(c, key)
                 val tomorrow = today.plusDays(1)
-                val list = f.events.filter { it.nextDate(today) == tomorrow }.sortedBy { it.time ?: "" }
-                Notifier.tomorrowEvents(c, f, list)
+                val list = GCal.merged(c, f).filter { it.date == tomorrow }
+                    .map { (if (it.time != null) it.time + " " else "") + it.title + if (it.family == null) "（自分のカレンダー）" else "" }
+                Notifier.tomorrowEvents(c, list)
             }
         }
     }

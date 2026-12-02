@@ -52,6 +52,10 @@ object Prefs {
     fun firedKey(c: Context): String = sp(c).getString("fired", "") ?: ""
     fun setFiredKey(c: Context, v: String) = sp(c).edit().putString("fired", v).apply()
 
+    fun gcalIds(c: Context): Set<Long> =
+        (sp(c).getString("gcal_ids", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }.toSet()
+    fun setGcalIds(c: Context, ids: Set<Long>) = sp(c).edit().putString("gcal_ids", ids.joinToString(",")).apply()
+
     fun alwaysOn(c: Context): Boolean = sp(c).getBoolean("always_on", true)
     fun setAlwaysOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("always_on", v).apply()
 

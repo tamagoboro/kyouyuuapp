@@ -151,9 +151,9 @@ object Notifier {
     fun routineNotifId(id: Long): Int = 500 + (id % 400).toInt()
 
     /** 前の日の夜に「明日の予定」 */
-    fun tomorrowEvents(c: Context, f: Feed, list: List<Event>) {
+    fun tomorrowEvents(c: Context, list: List<String>) {
         if (list.isEmpty()) return
-        val text = list.joinToString("\n") { (if (it.time != null) it.time + " " else "") + it.title }
+        val text = list.joinToString("\n")
         val n = NotificationCompat.Builder(c, CH_REMIND)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("📅 明日の予定（${list.size}件）")
