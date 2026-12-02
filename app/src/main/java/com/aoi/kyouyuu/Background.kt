@@ -75,6 +75,13 @@ class ActionReceiver : BroadcastReceiver() {
                             }
                             Repo.setMeal(app, s)
                         }
+                        ACTION_ANSWER -> {
+                            val rid = intent.getLongExtra(EXTRA_ID, -1L)
+                            NotificationManagerCompat.from(app).cancel(Notifier.routineNotifId(rid))
+                            val q = intent.getStringExtra(EXTRA_BODY) ?: ""
+                            val a = intent.getStringExtra(EXTRA_REACTION) ?: ""
+                            Repo.send(app, "text", "「$q」→ $a", "❓")
+                        }
                         ACTION_REFRESH -> {
                             Prefs.setWidgetStatus(app, "更新中…")
                             FamilyWidget.updateAll(app)
@@ -95,6 +102,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_POST = "com.aoi.kyouyuu.POST"
         const val ACTION_REACT = "com.aoi.kyouyuu.REACT"
         const val ACTION_MEAL = "com.aoi.kyouyuu.MEAL"
+        const val ACTION_ANSWER = "com.aoi.kyouyuu.ANSWER"
         const val EXTRA_EMOJI = "emoji"
         const val EXTRA_REACTION = "reaction"
         const val ACTION_REFRESH = "com.aoi.kyouyuu.REFRESH"
@@ -115,6 +123,11 @@ class ActionReceiver : BroadcastReceiver() {
         fun reactIntent(c: Context, id: Long, r: String, n: Int): PendingIntent =
             pi(c, 100000 + (id % 50000).toInt() * 4 + n,
                 Intent(c, ActionReceiver::class.java).setAction(ACTION_REACT).putExtra(EXTRA_ID, id).putExtra(EXTRA_REACTION, r))
+
+        fun answerIntent(c: Context, r: Routine, answer: String, n: Int): PendingIntent =
+            pi(c, 2000 + (r.id % 300).toInt() * 3 + n,
+                Intent(c, ActionReceiver::class.java).setAction(ACTION_ANSWER).putExtra(EXTRA_ID, r.id)
+                    .putExtra(EXTRA_BODY, r.question).putExtra(EXTRA_REACTION, answer))
 
         fun mealIntent(c: Context, kind: String, routineId: Long): PendingIntent =
             pi(c, 60 + listOf("meal", "nomeal", "late").indexOf(kind),

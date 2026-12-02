@@ -135,8 +135,12 @@ object Notifier {
     fun routine(c: Context, r: Routine) {
         val b = NotificationCompat.Builder(c, CH_REMIND)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (r.kind == "meal_ask") "🍚 ${r.body}" else "⏰ ${r.body}")
-            .setContentText(if (r.kind == "meal_ask") "ボタンで答えると、ご飯表に入ります" else "おうち伝言板のくり返し")
+            .setContentTitle("${r.icon} ${r.question}")
+            .setContentText(when {
+                r.kind == "meal_ask" -> "ボタンで答えると、ご飯表に入ります"
+                r.answers.isNotEmpty() -> "ボタンで答えると、家族に伝わります"
+                else -> "おうち伝言板のくり返し"
+            })
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openAppIntent(c, 3))
@@ -144,6 +148,8 @@ object Notifier {
             b.addAction(0, "🍚 いる", ActionReceiver.mealIntent(c, "meal", r.id))
             b.addAction(0, "🙅 いらない", ActionReceiver.mealIntent(c, "nomeal", r.id))
             b.addAction(0, "🌙 遅くなる", ActionReceiver.mealIntent(c, "late", r.id))
+        } else {
+            r.answers.forEachIndexed { i, a -> b.addAction(0, a, ActionReceiver.answerIntent(c, r, a, i)) }
         }
         show(c, routineNotifId(r.id), b.build())
     }

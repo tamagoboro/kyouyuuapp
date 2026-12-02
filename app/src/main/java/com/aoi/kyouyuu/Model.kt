@@ -52,6 +52,14 @@ data class Event(
 }
 
 data class Routine(val id: Long, val hhmm: String, val days: Int, val kind: String, val body: String) {
+    /** 「質問|答え1|答え2」の形で答えボタンを持てる */
+    val question: String get() = body.substringBefore("|").trim()
+    val answers: List<String> get() = body.split("|").drop(1).map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+    val icon: String get() = when {
+        kind == "meal_ask" -> "🍚"
+        answers.isNotEmpty() -> "❓"
+        else -> "⏰"
+    }
     val hour: Int get() = hhmm.substringBefore(":").toIntOrNull() ?: 7
     val minute: Int get() = hhmm.substringAfter(":").toIntOrNull() ?: 0
     fun onDay(d: DayOfWeek): Boolean = ((days shr (d.value - 1)) and 1) == 1

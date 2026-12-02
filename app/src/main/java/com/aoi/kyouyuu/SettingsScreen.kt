@@ -105,7 +105,9 @@ fun SettingsScreen(onBack: () -> Unit, onLeft: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${r.daysLabel()} ${r.hhmm}", fontSize = 12.sp, color = Brand, fontWeight = FontWeight.Bold)
-                            Text((if (r.kind == "meal_ask") "🍚 " else "⏰ ") + r.body, fontSize = 15.sp)
+                            Text("${r.icon} ${r.question}", fontSize = 15.sp)
+                            if (r.answers.isNotEmpty()) Text("答え：" + r.answers.joinToString(" / "), fontSize = 12.sp,
+                                color = Ink.copy(alpha = 0.6f))
                         }
                         IconButton(onClick = {
                             scope.launch { Repo.routineDelete(context, r.id)?.let { context.toast(it) } }
@@ -265,6 +267,23 @@ private fun PresetEditor(f: Feed) {
     }
 }
 
+private data class RoutineTemplate(val emoji: String, val question: String, val kind: String, val answers: List<String>)
+
+private val routineTemplates = listOf(
+    RoutineTemplate("🍚", "今日のご飯いる？", "meal_ask", emptyList()),
+    RoutineTemplate("🕐", "今日は何時に帰る？", "ask", listOf("18時ごろ", "20時ごろ", "もっと遅い")),
+    RoutineTemplate("🍱", "明日お弁当いる？", "ask", listOf("いる", "いらない")),
+    RoutineTemplate("🍞", "明日の朝ご飯いる？", "ask", listOf("いる", "いらない")),
+    RoutineTemplate("🧺", "洗濯物ある？", "ask", listOf("ある", "ない")),
+    RoutineTemplate("🛁", "お風呂どうする？", "ask", listOf("先に入る", "あとで", "今日は入らない")),
+    RoutineTemplate("🗑", "ゴミ出しした？", "ask", listOf("した", "まだ", "おねがい")),
+    RoutineTemplate("💊", "お薬飲んだ？", "ask", listOf("飲んだ", "まだ")),
+    RoutineTemplate("📚", "宿題終わった？", "ask", listOf("終わった", "まだ")),
+    RoutineTemplate("😴", "もう寝る？", "ask", listOf("寝る", "まだ起きてる")),
+    RoutineTemplate("⏰", "お知らせだけ（答えなし）", "text", emptyList()),
+    RoutineTemplate("✏️", "自分で作る", "ask", listOf("", "", "")),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutineDialog(onDismiss: () -> Unit) {
@@ -272,18 +291,56 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var time by remember { mutableStateOf("07:00") }
     var days by remember { mutableIntStateOf(127) }
-    var mealAsk by remember { mutableStateOf(true) }
-    var body by remember { mutableStateOf("今日のご飯いる？") }
+    var kind by remember { mutableStateOf("meal_ask") }
+    var question by remember { mutableStateOf("今日のご飯いる？") }
+    val answers = remember { mutableStateListOf("", "", "") }
+    var picked by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val norm = time.trim().let { if (Regex("^[0-9]:[0-5][0-9]$").matches(it)) "0$it" else it }
     val timeOk = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$").matches(norm)
     val names = listOf("月", "火", "水", "木", "金", "土", "日")
+
+    fun pick(i: Int) {
+        val t = routineTemplates[i]
+        picked = i
+        kind = t.kind
+        question = if (t.question.startsWith("お知らせだけ") || t.question == "自分で作る") "" else t.question
+        for (j in 0 until 3) answers[j] = t.answers.getOrElse(j) { "" }
+    }
+
+    val cleanAnswers = answers.map { it.replace("|", "").trim() }.filter { it.isNotEmpty() }
+    val body = if (kind == "ask" && cleanAnswers.isNotEmpty())
+        (listOf(question.replace("|", "").trim()) + cleanAnswers).joinToString("|")
+    else question.replace("|", "").trim()
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("⏰ くり返しを追加") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("なにを聞く？", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    routineTemplates.forEachIndexed { i, t ->
+                        FilterChip(selected = picked == i, onClick = { pick(i) },
+                            label = { Text(t.emoji + " " + t.question, fontSize = 12.sp) })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = question, onValueChange = { question = it.take(60) },
+                    label = { Text(if (kind == "text") "お知らせの文" else "質問") }, modifier = Modifier.fillMaxWidth())
+                when (kind) {
+                    "meal_ask" -> Text("答え：🍚いる / 🙅いらない / 🌙遅くなる（「今日」タブのご飯表に入ります）",
+                        fontSize = 12.sp, color = Ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp))
+                    "ask" -> {
+                        Text("答えボタン（3つまで。押すと家族に伝わります）", fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                        for (j in 0 until 3) {
+                            OutlinedTextField(value = answers[j], onValueChange = { answers[j] = it.take(12) },
+                                singleLine = true, label = { Text("答え ${j + 1}") },
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, singleLine = true,
                     label = { Text("時刻（例 07:00）") }, isError = !timeOk, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
@@ -299,24 +356,14 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = { days = 31 }) { Text("平日") }
                     TextButton(onClick = { days = 96 }) { Text("土日") }
                 }
-                Text("種類", fontSize = 12.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = mealAsk, onClick = { mealAsk = true; if (body.isBlank()) body = "今日のご飯いる？" })
-                    Text("ご飯を聞く（いる/いらないボタンつき）", fontSize = 14.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = !mealAsk, onClick = { mealAsk = false })
-                    Text("ふつうのお知らせ", fontSize = 14.sp)
-                }
-                OutlinedTextField(value = body, onValueChange = { body = it.take(100) },
-                    label = { Text("お知らせの文") }, modifier = Modifier.fillMaxWidth())
+                Text("家族全員のスマホに出ます", fontSize = 11.sp, color = Ink.copy(alpha = 0.5f))
             }
         },
         confirmButton = {
-            Button(enabled = !busy && timeOk && days != 0 && body.isNotBlank(), onClick = {
+            Button(enabled = !busy && timeOk && days != 0 && question.isNotBlank() && body.length <= 100, onClick = {
                 busy = true
                 scope.launch {
-                    val err = Repo.routineAdd(context, norm, days, if (mealAsk) "meal_ask" else "text", body.trim())
+                    val err = Repo.routineAdd(context, norm, days, if (kind == "meal_ask") "meal_ask" else "text", body)
                     busy = false
                     if (err != null) context.toast(err) else onDismiss()
                 }
