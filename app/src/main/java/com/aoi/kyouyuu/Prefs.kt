@@ -1,0 +1,49 @@
+package com.aoi.kyouyuu
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONObject
+
+object Prefs {
+    private fun sp(c: Context): SharedPreferences =
+        c.applicationContext.getSharedPreferences("kyouyuu", Context.MODE_PRIVATE)
+
+    fun token(c: Context): String? = sp(c).getString("token", null)
+    fun channel(c: Context): String? = sp(c).getString("channel", null)
+    fun memberId(c: Context): String? = sp(c).getString("member_id", null)
+    fun groupName(c: Context): String = sp(c).getString("group_name", "") ?: ""
+
+    fun saveSession(c: Context, o: JSONObject) {
+        sp(c).edit()
+            .putString("token", o.getString("token"))
+            .putString("member_id", o.optString("member_id"))
+            .putString("channel", o.optString("channel"))
+            .putString("group_name", o.optString("group_name"))
+            .remove("feed")
+            .putLong("last_notified", 0L)
+            .apply()
+    }
+
+    fun clearSession(c: Context) {
+        sp(c).edit()
+            .remove("token").remove("member_id").remove("channel")
+            .remove("group_name").remove("feed").remove("last_notified")
+            .apply()
+    }
+
+    fun feedJson(c: Context): String? = sp(c).getString("feed", null)
+    fun setFeedJson(c: Context, raw: String, channel: String, groupName: String) {
+        sp(c).edit().putString("feed", raw).putString("channel", channel)
+            .putString("group_name", groupName).putLong("updated_at", System.currentTimeMillis()).apply()
+    }
+    fun updatedAt(c: Context): Long = sp(c).getLong("updated_at", 0L)
+
+    fun lastNotified(c: Context): Long = sp(c).getLong("last_notified", 0L)
+    fun setLastNotified(c: Context, id: Long) = sp(c).edit().putLong("last_notified", id).apply()
+
+    fun alwaysOn(c: Context): Boolean = sp(c).getBoolean("always_on", true)
+    fun setAlwaysOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("always_on", v).apply()
+
+    fun widgetStatus(c: Context): String? = sp(c).getString("widget_status", null)
+    fun setWidgetStatus(c: Context, s: String?) = sp(c).edit().putString("widget_status", s).apply()
+}

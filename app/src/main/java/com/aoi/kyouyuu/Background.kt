@@ -1,0 +1,187 @@
+package com.aoi.kyouyuu
+
+import android.app.Application
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
+
+class KyouyuuApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Notifier.createChannels(this)
+        Repo.init(this)
+        if (Prefs.token(this) != null) RefreshWorker.schedule(this)
+    }
+}
+
+/** ウィジェットと通知のボタンを受け取る */
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                withTimeoutOrNull(9_000) {
+                    when (intent.action) {
+                        ACTION_POST -> {
+                            val kind = intent.getStringExtra(EXTRA_KIND) ?: "text"
+                            val body = intent.getStringExtra(EXTRA_BODY) ?: Kinds.label(kind) ?: ""
+                            Prefs.setWidgetStatus(app, "送信中…")
+                            FamilyWidget.updateAll(app)
+                            val err = Repo.post(app, kind, body)
+                            Prefs.setWidgetStatus(app, err ?: "「$body」を送りました")
+                            FamilyWidget.updateAll(app)
+                        }
+                        ACTION_ACK -> {
+                            val id = intent.getLongExtra(EXTRA_ID, -1L)
+                            if (id > 0) {
+                                NotificationManagerCompat.from(app).cancel(Notifier.msgNotifId(id))
+                                Repo.ack(app, id)
+                            }
+                        }
+                        ACTION_REFRESH -> {
+                            Prefs.setWidgetStatus(app, "更新中…")
+                            FamilyWidget.updateAll(app)
+                            Repo.refresh(app)
+                        }
+                    }
+                } ?: run {
+                    Prefs.setWidgetStatus(app, "時間切れでした。もう一度押してください")
+                    FamilyWidget.updateAll(app)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_POST = "com.aoi.kyouyuu.POST"
+        const val ACTION_ACK = "com.aoi.kyouyuu.ACK"
+        const val ACTION_REFRESH = "com.aoi.kyouyuu.REFRESH"
+        const val EXTRA_KIND = "kind"
+        const val EXTRA_BODY = "body"
+        const val EXTRA_ID = "id"
+
+        private fun pi(c: Context, req: Int, i: Intent): PendingIntent =
+            PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun postIntent(c: Context, kind: String, req: Int): PendingIntent =
+            pi(c, req, Intent(c, ActionReceiver::class.java).setAction(ACTION_POST).putExtra(EXTRA_KIND, kind))
+
+        fun refreshIntent(c: Context): PendingIntent =
+            pi(c, 50, Intent(c, ActionReceiver::class.java).setAction(ACTION_REFRESH))
+
+        fun ackIntent(c: Context, id: Long): PendingIntent =
+            pi(c, 100000 + (id % 100000).toInt(),
+                Intent(c, ActionReceiver::class.java).setAction(ACTION_ACK).putExtra(EXTRA_ID, id))
+    }
+}
+
+/** 常時受信：アプリを閉じていてもリアルタイムで受け取る */
+class SyncService : Service() {
+    private var client: RealtimeClient? = null
+    private var channel: String? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        try {
+            ServiceCompat.startForeground(this, Notifier.SYNC_ID, Notifier.syncNotification(this), type)
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val ch = Prefs.channel(this)
+        if (ch == null || !Prefs.alwaysOn(this) || Prefs.token(this) == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (ch != channel) {
+            client?.close()
+            channel = ch
+            val app = applicationContext
+            client = RealtimeClient(ch, onChanged = { Repo.requestRefresh(app) }, onJoined = { Repo.requestRefresh(app) })
+                .also { it.connect() }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        client?.close()
+        client = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile var running = false
+
+        fun startIfEnabled(c: Context) {
+            if (!Prefs.alwaysOn(c) || Prefs.token(c) == null) return
+            try {
+                ContextCompat.startForegroundService(c, Intent(c, SyncService::class.java))
+            } catch (e: Exception) {
+                // バックグラウンドからは起動できない場合がある
+            }
+        }
+
+        fun stop(c: Context) {
+            c.stopService(Intent(c, SyncService::class.java))
+        }
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                SyncService.startIfEnabled(context)
+                if (Prefs.token(context) != null) RefreshWorker.schedule(context)
+                FamilyWidget.updateAll(context)
+            }
+        }
+    }
+}
+
+/** 常時受信がオフでも、15分おきに最新にする */
+class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        Repo.refresh(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "refresh"
+        fun schedule(c: Context) {
+            val req = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(c).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+        fun cancel(c: Context) {
+            WorkManager.getInstance(c).cancelUniqueWork(NAME)
+        }
+    }
+}

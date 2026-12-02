@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">おうち伝言板</string>
+    <string name="widget_desc">家族の最新の伝言と「今から帰る」ボタン</string>
+</resources>
