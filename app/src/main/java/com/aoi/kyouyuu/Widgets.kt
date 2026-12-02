@@ -75,9 +75,9 @@ class StatusWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
             val v = RemoteViews(c.packageName, R.layout.widget_status)
             val f = if (Prefs.token(c) != null) Repo.cachedFeed(c) else null
-            val text = when {
+            val text: CharSequence = when {
                 f == null -> "アプリで家族に参加してください"
-                else -> f.members.joinToString("   ") { m -> m.name + " " + (m.status ?: "—") }
+                else -> FamilyWidget.peopleText(f)
             }
             v.setTextViewText(R.id.status_text, text)
             v.setViewVisibility(R.id.status_text, View.VISIBLE)

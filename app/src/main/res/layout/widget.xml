@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:padding="10dp"
     android:background="@drawable/widget_bg">
 
     <LinearLayout
@@ -26,30 +26,69 @@
             android:ellipsize="end" />
 
         <TextView
+            android:id="@+id/btn_write"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:gravity="center"
+            android:text="✏️ 書く"
+            android:textColor="#3E2C1C"
+            android:textSize="13sp"
+            android:background="@drawable/widget_btn" />
+
+        <TextView
             android:id="@+id/btn_refresh"
             android:layout_width="36dp"
             android:layout_height="32dp"
             android:gravity="center"
             android:text="🔄"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:background="@drawable/widget_btn" />
     </LinearLayout>
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/people"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:padding="6dp"
+        android:background="@drawable/widget_people_bg"
+        android:textColor="#3E2C1C"
+        android:textSize="13sp"
+        android:lineSpacingExtra="2dp"
+        android:maxLines="3"
+        android:ellipsize="end" />
+
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingTop="6dp">
+        android:layout_marginTop="4dp">
 
-        <TextView android:id="@+id/people" style="@style/WidgetLine"
-            android:textColor="#8A5A2E" android:textSize="12sp" />
-        <TextView android:id="@+id/line1" style="@style/WidgetLine" />
-        <TextView android:id="@+id/line2" style="@style/WidgetLine" />
-        <TextView android:id="@+id/line3" style="@style/WidgetLine" />
-        <TextView android:id="@+id/info" style="@style/WidgetLine"
-            android:textColor="#8A5A2E" android:textSize="12sp" />
-    </LinearLayout>
+        <ListView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null"
+            android:dividerHeight="0dp" />
+
+        <TextView
+            android:id="@+id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="まだ伝言はありません"
+            android:textColor="#8A7560"
+            android:textSize="13sp" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/info"
+        style="@style/WidgetLine"
+        android:textColor="#8A5A2E"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/status"
@@ -72,14 +111,14 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="5dp"
             android:gravity="center"
             android:text="🏠 今から帰る"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold"
             android:background="@drawable/widget_btn_main" />
 
         <TextView
@@ -87,12 +126,26 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
+            android:layout_marginEnd="5dp"
             android:gravity="center"
             android:text="🙅 ご飯いらない"
+            android:textColor="#3E2C1C"
+            android:textSize="12sp"
             android:maxLines="1"
             android:ellipsize="end"
+            android:background="@drawable/widget_btn" />
+
+        <TextView
+            android:id="@+id/btn_p3"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="🌙 遅くなる"
             android:textColor="#3E2C1C"
-            android:textSize="13sp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/widget_btn" />
     </LinearLayout>
 </LinearLayout>
