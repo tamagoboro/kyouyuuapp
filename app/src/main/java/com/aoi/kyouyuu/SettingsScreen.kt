@@ -291,15 +291,15 @@ private val routineTemplates = listOf(
 private fun RoutineDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var time by remember { mutableStateOf("07:00") }
+    var time by remember { mutableStateOf("700") }
     var days by remember { mutableIntStateOf(127) }
     var kind by remember { mutableStateOf("meal_ask") }
     var question by remember { mutableStateOf("今日ご飯いらない人・遅れる人は？") }
     val answers = remember { mutableStateListOf("", "", "") }
     var picked by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    val norm = time.trim().let { if (Regex("^[0-9]:[0-5][0-9]$").matches(it)) "0$it" else it }
-    val timeOk = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$").matches(norm)
+    val norm = TimeFmt.normalizeHm(time) ?: ""
+    val timeOk = norm.isNotEmpty()
     val names = listOf("月", "火", "水", "木", "金", "土", "日")
 
     fun pick(i: Int) {
@@ -344,7 +344,11 @@ private fun RoutineDialog(onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, singleLine = true,
-                    label = { Text("時刻（例 07:00）") }, isError = !timeOk, modifier = Modifier.fillMaxWidth())
+                    label = { Text("時刻（例 700、1800）") }, isError = !timeOk,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    supportingText = { Text(if (timeOk) "→ $norm" else "時刻として読めません") },
+                    modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Text("曜日", fontSize = 12.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

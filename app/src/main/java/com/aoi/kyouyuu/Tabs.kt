@@ -268,7 +268,8 @@ private fun EventDialog(today: LocalDate, onDismiss: () -> Unit) {
     var day by remember { mutableStateOf(today) }
     var picking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val timeOk = time.isBlank() || Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$").matches(time.trim())
+    val normTime = TimeFmt.normalizeHm(time)
+    val timeOk = time.isBlank() || normTime != null
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -283,7 +284,10 @@ private fun EventDialog(today: LocalDate, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, singleLine = true,
-                    label = { Text("時刻（なくてもOK・例 18:00）") }, isError = !timeOk,
+                    label = { Text("時刻（なくてもOK・例 1800）") }, isError = !timeOk,
+                    supportingText = {
+                        if (time.isNotBlank()) Text(if (normTime != null) "→ $normTime" else "時刻として読めません")
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -296,7 +300,7 @@ private fun EventDialog(today: LocalDate, onDismiss: () -> Unit) {
             Button(enabled = !busy && title.isNotBlank() && timeOk, onClick = {
                 busy = true
                 scope.launch {
-                    val t = time.trim().takeIf { it.isNotEmpty() }?.let { if (it.length == 4) "0$it" else it }
+                    val t = if (time.isBlank()) null else normTime
                     val err = Repo.eventAdd(context, day.toString(), t, title.trim(), yearly)
                     busy = false
                     if (err != null) context.toast(err) else onDismiss()

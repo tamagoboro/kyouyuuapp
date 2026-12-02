@@ -249,6 +249,32 @@ object TimeFmt {
         return SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms))
     }
 
+    /**
+     * 打った時刻を "HH:mm" にそろえる。1800 / 18 / 730 / 18:00 / 18時30分 / １８００ / 18.30 などに対応。
+     * 時刻として読めなければ null
+     */
+    fun normalizeHm(input: String): String? {
+        val half = input.trim().map { ch -> if (ch in '０'..'９') '0' + (ch - '０') else ch }.joinToString("")
+            .replace('：', ':').replace("時半", ":30").replace("時", ":").replace("分", "")
+            .replace('.', ':').replace(' ', ':').trimEnd(':')
+        if (half.isEmpty()) return null
+        val (h, m) = if (half.contains(':')) {
+            val p = half.split(':')
+            if (p.size != 2) return null
+            (p[0].toIntOrNull() ?: return null) to (if (p[1].isEmpty()) 0 else p[1].toIntOrNull() ?: return null)
+        } else {
+            if (!half.all { it.isDigit() }) return null
+            when (half.length) {
+                1, 2 -> half.toInt() to 0
+                3 -> half.substring(0, 1).toInt() to half.substring(1).toInt()
+                4 -> half.substring(0, 2).toInt() to half.substring(2).toInt()
+                else -> return null
+            }
+        }
+        if (h !in 0..23 || m !in 0..59) return null
+        return "%02d:%02d".format(java.util.Locale.US, h, m)
+    }
+
     private val week = listOf("月", "火", "水", "木", "金", "土", "日")
 
     fun day(d: LocalDate, today: LocalDate): String {
